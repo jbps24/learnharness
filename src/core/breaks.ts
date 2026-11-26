@@ -298,6 +298,17 @@ export function dividerState(
 	return state === "offered" && away ? "skipped" : state;
 }
 
+/** The break offer the dock shows in place of the composer (plan 023): the
+ *  newest marker while it is still offered, the clock does not count it as
+ *  away, and no turn is running. */
+export function openBreakOffer<T extends { state: "offered" | "taken" | "skipped" | "ended" }>(
+	newest: T | undefined,
+	away: boolean,
+	busy: boolean,
+): T | undefined {
+	return newest && dividerState(newest.state, away) === "offered" && !busy ? newest : undefined;
+}
+
 /** Index of the newest `customType` marker's first kept message (0 when none). */
 function keptIndex(messages: readonly LhMessage[], customType: "lesson-record" | "compaction"): number {
 	for (let i = messages.length - 1; i >= 0; i--) {

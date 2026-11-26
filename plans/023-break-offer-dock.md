@@ -58,4 +58,4 @@ Form: light
 
 ## Status per part
 
-- Part 1: not run.
+- Part 1: **green** 2026-11-26 (build-review/20261126-100800-023-part-1, light, 1 round; one ruling: the old divider-button assertions in `tests/breaks-ui-mutants.test.tsx` were test-wrong and moved to the dock). One `--issue` round (build-review/20261126-102816-023-part-1): the heading had a stray "?", now the confirmed text, with a test. The shell morph on the swap is not checked in a browser yet.

@@ -122,8 +122,9 @@ import {
 import { CoverageRing } from "@/components/extraction-coverage";
 import { Button } from "@/components/ui/button";
 import { BreakDivider, type BreakDividerData } from "@/components/break-divider";
+import { BreakDock } from "@/components/break-dock";
 import { BreakScreen } from "@/components/break-screen";
-import { BREAK_DEFAULTS, resolveSettings, breakTimings, learningClock, learningMinutes, dividerState } from "@/src/core";
+import { BREAK_DEFAULTS, resolveSettings, breakTimings, learningClock, learningMinutes, dividerState, openBreakOffer } from "@/src/core";
 import {
 	activeProblemOf,
 	pendingQuestionOf,
@@ -1271,6 +1272,7 @@ export function Chat({
 	const newestBreak = messages
 		.flatMap((m) => m.parts.filter((p) => p.type === "data-break"))
 		.at(-1)?.data as BreakDividerData | undefined;
+	const breakOffer = openBreakOffer(newestBreak, breakAway, busy);
 	const sendAllowed = !pluginOwnsDock && reconciliation === "ready" && !pending && !activeProblem && !compacting && !submissionRunner.occupied;
 	const pendingTextTarget = textTarget();
 	const pendingTextInput = !!pendingTextTarget && !!pluginManager?.hasPendingSubmissionInput(pendingTextTarget);
@@ -1996,10 +1998,6 @@ export function Chat({
 													<BreakDivider
 														key={pi}
 														data={{ ...data, state: dividerState(data.state, breakAway), lengthMinutes: data.lengthMinutes ?? breakLengthMinutes }}
-														busy={busy || breakPosting}
-														error={breakError}
-														onTake={() => { void answerBreak("take", data.toolCallId); }}
-														onSkip={() => { void answerBreak("skip", data.toolCallId); }}
 													/>
 												);
 											}
@@ -2345,6 +2343,17 @@ export function Chat({
 							)
 						)
 					}
+					breakOffer={breakOffer ? (
+						<BreakDock
+							lengthMinutes={breakOffer.lengthMinutes ?? breakLengthMinutes}
+							learningMinutes={learningMinutesNow}
+							oneMoreQuestion={breakOffer.oneMoreQuestion}
+							busy={breakPosting}
+							error={breakError}
+							onTake={() => { void answerBreak("take", breakOffer.toolCallId); }}
+							onSkip={() => { void answerBreak("skip", breakOffer.toolCallId); }}
+						/>
+					) : undefined}
 					composer={
 						<ChatSessionComposer
 							// Stop aborts ANY in-flight turn (stream-reattach wave): the
@@ -2655,6 +2664,7 @@ export function DockOverlay({
 	dictationCancel,
 	setupCta,
 	queuedSteers,
+	breakOffer,
 }: {
 	viewReader?: SessionInputViewReader;
 	viewTargets?: SessionViewTargets;
@@ -2732,6 +2742,9 @@ export function DockOverlay({
 	/** The persistent setup CTA (BYOK, owner 2026-09-22): the same pill
 	 *  home and /chat/new carry, above the composer while slots are unset. */
 	setupCta?: React.ReactNode;
+	/** The open break offer's card (plan 023): replaces the composer when no
+	 *  question, plugin question or practice problem owns the dock. */
+	breakOffer?: React.ReactNode;
 }) {
 	const controller = useOptionalInteractionLayers();
 	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
@@ -2826,7 +2839,7 @@ export function DockOverlay({
 		? `question:${pending.key}`
 		: practice
 			? `practice:${pluginPractice?.snapshot.problemId ?? practice.toolCallId}`
-			: "chat";
+			: breakOffer ? "break" : "chat";
 
 	useLayoutEffect(() => {
 		if (!viewReader || !viewTargets) return;
@@ -3239,7 +3252,7 @@ export function DockOverlay({
 									compactionRunning={compactionRunning}
 								/>
 							) : (
-								composer
+								breakOffer ?? composer
 							)}
 						</div>
 					</div>
