@@ -37,3 +37,8 @@ Form: light
 
 - Gates; build + install as `after_plan`.
 - Hand check: in a lesson hover the time → `Hide`; click → clock; hover → `Show`; restart the app → still hidden.
+
+## Status per part
+
+- Part 1: **green** 2026-11-27 after three `--issue` rounds (build-review/20261127-164517, -165412, -165811 not green; build-review/20261127-170618-026-part-1 green): tests wrap StatsBar in InteractionLayersProvider; the Hide/Show label follows mouse hover and keyboard focus only, never a focus left by a click (owner decision 2026-11-27). Min width `min-w-12` unchecked by eye.
+- Run without after_plan on the owner's word (one build after plan 027).
