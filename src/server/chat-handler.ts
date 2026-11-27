@@ -59,7 +59,7 @@ import { persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-ser
 import { newPassStartMessage } from "../core/passes.ts";
 import { hasProbeDone, hasUnresolvedQuestion, newUnitsNoteMessage, pendingPluginQuestionOf, pluginQuestionCallsOf, questionCallsOf } from "../core/native-messages.ts";
 import { breakNotesFor, breakTimings } from "../core/breaks.ts";
-import { courseNotesFor, practiceCourseNotesFor } from "../core/course-notes.ts";
+import { courseNotesFor, examFocusNotesFor, practiceCourseNotesFor } from "../core/course-notes.ts";
 import { samePluginQuestionOccurrence } from "../core/plugin-questions.ts";
 import { composeInstructions } from "../agent/teacher-agent.ts";
 import { ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight, antigravityRequestTrigger, antigravitySummaryFit, antigravityKeptTail, type CompactionDeps } from "./compaction.ts";
@@ -892,11 +892,15 @@ export async function handleChatInput(
 	// Plan 007 part 6: practice turns take the inherited course methods on the same seam.
 	if (record.kind === "practice" && learnerInput) {
 		appends = [...appends, ...practiceCourseNotesFor([...record.messages, ...appends], record.courseMaterial)];
+		// Plan 025 part 2: the exam focus rides practice learner inputs too.
+		appends = [...appends, ...examFocusNotesFor([...record.messages, ...appends], record.courseMaterial, "practice")];
 	}
 	if (record.kind !== "practice" && learnerInput) {
 		// Plan 015: a course file changed on disk is flagged before the teaching notes are built.
 		const courseMaterial = await refreshCourseFileChanges(chatId);
 		if (record.tree) appends = [...appends, ...courseNotesFor([...record.messages, ...appends], record.tree, courseMaterial)];
+		// Plan 025 part 2: the exam focus rides every phase, the probe included (no plan tree needed).
+		appends = [...appends, ...examFocusNotesFor([...record.messages, ...appends], courseMaterial)];
 		appends = [...appends, ...breakNotesFor([...record.messages, ...appends], record.sideChats, breakTimings(effective.breaks), effective.breaks.enabled, Date.now())];
 	}
 	const afterInput = [...record.messages, ...appends];

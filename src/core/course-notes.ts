@@ -5,6 +5,7 @@ import {
 	newCourseFilesNoteMessage,
 	newCourseMethodNoteMessage,
 	newCourseUpdateNoteMessage,
+	newExamFocusNoteMessage,
 	newExamPatternNoteMessage,
 	newReferenceNoteMessage,
 	type LhMarkerMessage,
@@ -315,4 +316,27 @@ export function practiceCourseNotesFor(
 		if (!isLive) notes.push(newExamPatternNoteMessage(text, digest));
 	}
 	return notes;
+}
+
+/** The [Exam focus] note due before the next learner input (plan 025 part 1). */
+export function examFocusNotesFor(
+	messages: readonly LhMessage[],
+	material: CourseMaterial | undefined,
+	kind: "teach" | "practice" = "teach",
+): LhMarkerMessage[] {
+	const focus = material?.examFocus?.trim() ?? "";
+	const live = messages
+		.slice(projectionHeads(messages).start)
+		.filter((m): m is LhMarkerMessage => m.role === "custom" && m.customType === "exam-focus");
+	const newest = live.length > 0 ? ((live[live.length - 1]!.details as { text?: string } | null)?.text ?? "") : undefined;
+	if (focus === "") {
+		// The removal note is due once: while a focus marker is live and carries text.
+		if (newest === undefined || newest === "") return [];
+		return [newExamFocusNoteMessage("[Exam focus] The learner removed the exam focus. Teach and check as before.", "")];
+	}
+	if (newest === focus) return [];
+	const text = kind === "practice"
+		? `[Exam focus] What the learner's exam focuses on, in their words: "${focus}". Shape problems like the exam asks, within the [Exam pattern] shapes where they exist. A [Course method] still sets the route.`
+		: `[Exam focus] What the learner's exam focuses on, in their words: "${focus}". Teach toward it from here on: build and explain what it names as central, and shape your checks like the exam asks. It sets emphasis and question style; a [Course method] still sets the route. If it needs a node the plan lacks, add it to a later unit; otherwise keep the plan.`;
+	return [newExamFocusNoteMessage(text, focus)];
 }

@@ -1,5 +1,5 @@
 import type { ChatRecord } from "./contracts/chat.ts";
-import { fileCategory, fileMaterialKind, type BookRoute, type CourseFile, type CourseMaterial, type PropositionMethod } from "./contracts/course.ts";
+import { EXAM_FOCUS_CAP, fileCategory, fileMaterialKind, type BookRoute, type CourseFile, type CourseMaterial, type PropositionMethod } from "./contracts/course.ts";
 import type { GraphNode } from "./contracts/graph.ts";
 import type { PlanTree } from "./contracts/plan.ts";
 import type { LhMessage } from "./native-messages.ts";
@@ -56,11 +56,14 @@ export function inheritCourseMaterial(
 	const propositionExamPatterns: NonNullable<CourseMaterial["propositionExamPatterns"]> = [];
 	const seen = new Set<string>();
 	const seenExam = new Set<string>();
+	const focuses = new Map<string, { title: string; text: string }>();
 	for (const pick of picks) {
 		for (const point of pick.provenance) {
 			const lesson = lessons.get(point.chatId);
 			const material = lesson?.courseMaterial;
 			if (!lesson || !material || lesson.kind === "practice" || !lesson.tree) continue;
+			const focus = material.examFocus?.trim();
+			if (focus && !focuses.has(lesson.id)) focuses.set(lesson.id, { title: lesson.title, text: focus });
 			const binding = new Set(material.files.filter((f) => f.binding).map((f) => f.path));
 			for (const f of material.files) {
 				if (f.binding && !files.has(f.path)) files.set(f.path, { ...f, via: "inherited" });
@@ -105,5 +108,15 @@ export function inheritCourseMaterial(
 			}
 		}
 	}
-	return { files: [...files.values()], methods: [], conflicts: [], propositionMethods, propositionExamPatterns };
+	// One lesson carries its text as written; several get one titled line each.
+	const focusList = [...focuses.values()];
+	const joined = focusList.length === 1 ? focusList[0]!.text : focusList.map((f) => `${f.title}: ${f.text}`).join("\n");
+	return {
+		files: [...files.values()],
+		methods: [],
+		conflicts: [],
+		propositionMethods,
+		propositionExamPatterns,
+		...(joined ? { examFocus: joined.slice(0, EXAM_FOCUS_CAP) } : {}),
+	};
 }

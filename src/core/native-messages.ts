@@ -97,6 +97,7 @@ export interface LhMarkerMessage {
 		| "course-method"
 		| "course-update"
 		| "exam-pattern"
+		| "exam-focus"
 		| "reference"
 		| "pass-start"
 		| "pass-stayed";
@@ -485,6 +486,18 @@ export function newExamPatternNoteMessage(text: string, digest: string): LhMarke
 		content: text,
 		display: false,
 		details: { digest },
+		timestamp: Date.now(),
+	};
+}
+
+export function newExamFocusNoteMessage(text: string, focus: string): LhMarkerMessage {
+	return {
+		id: newMessageId(),
+		role: "custom",
+		customType: "exam-focus",
+		content: text,
+		display: false,
+		details: { text: focus },
 		timestamp: Date.now(),
 	};
 }
@@ -1159,7 +1172,7 @@ export function nativeInputCause(message: AgentMessage, history: readonly AgentM
 	if (message.role === "custom") {
 		if (["probe-handoff", "subagent-steer", "subagent-abort"].includes(message.customType)) return "automatic";
 		if (["practice-thinking", "plugin-problem-submission", "practice-next", "break-taken", "break-skipped", "break-ended"].includes(message.customType)) return "learner";
-		return ["graph-context", "plan-block", "problem-dismissed", "compaction", "compaction-skipped", "side-question", "side-question-told", "lesson-record", "units-note", "break-note", "course-files", "course-method", "course-update", "exam-pattern", "reference", "pass-start", "pass-stayed"].includes(message.customType) ? "neutral" : "unrecognizable";
+		return ["graph-context", "plan-block", "problem-dismissed", "compaction", "compaction-skipped", "side-question", "side-question-told", "lesson-record", "units-note", "break-note", "course-files", "course-method", "course-update", "exam-pattern", "exam-focus", "reference", "pass-start", "pass-stayed"].includes(message.customType) ? "neutral" : "unrecognizable";
 	}
 	if (message.role === "toolResult") {
 		const pluginAnswer = readPluginQuestionAnswer(message.details);

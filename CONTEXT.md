@@ -103,6 +103,10 @@ _Avoid_: Old exam, test file
 What one exam task asks about one plan node: task type, givens, what is asked, answer format, typical numbers, points, its source task. When the file has a solution, also how points are given.
 _Avoid_: Exam question, template
 
+**Exam focus**:
+The learner's own words on what their exam focuses on, kept with the session's course material. It sets emphasis and question style in teaching, checks and practice; it never overrides a course method.
+_Avoid_: Exam instructions, professor notes
+
 **Reference file**:
 A course file the course was built from but that does not set what is learned; consulted for depth, never binding.
 _Avoid_: Textbook file, background file

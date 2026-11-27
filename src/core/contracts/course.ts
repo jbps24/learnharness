@@ -78,6 +78,7 @@ export interface CourseMaterial {
 	referenceIndex?: Array<{ path: string; from: "outline" | "contents" | "headings"; sections: ReferenceSection[] }>;
 	referencePointers?: Array<{ nodeId: string; path: string; sectionIds: string[] }>;
 	bookRoutes?: BookRoute[];
+	examFocus?: string;
 }
 
 export interface BookRoute {
@@ -91,6 +92,7 @@ export interface BookRoute {
 
 export const COURSE_METHOD_CAP = 1_500;
 export const EXAM_PATTERN_CAP = 1_200;
+export const EXAM_FOCUS_CAP = 1_500;
 export const REFERENCE_SECTIONS_CAP = 800;
 export const NEW_SECTIONS_CAP = 15;
 export const BOOK_ROUTE_CAP = 2_500;

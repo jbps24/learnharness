@@ -76,3 +76,11 @@ Form: light
 
 - Gates per part; build + install as `after_plan`.
 - Hand check: in SpeechSignalProcessing enter the block-diagram focus; the next teacher turn builds/explains via block diagrams and checks ask to draw/explain one; a practice session made from it shows the same text in its panel and poses diagram-shaped problems.
+
+## Status per part
+
+- Part 1: **green** 2026-11-27 (build-review/20261127-122805-025-part-1, full, 2 rounds).
+- Part 2: **green** 2026-11-27 (build-review/20261127-153443-025-part-2, full, 3 rounds).
+- Part 3: **green** 2026-11-27 after three `--issue` rounds (build-review/20261127-155711, -161749, -163300 not green; build-review/20261127-163734-025-part-3 green): a refresh never overwrites the field while focused or with unsaved edits; network failure shows `Couldn't reach the app. Try again.`; an unchanged blur saves nothing; test-setup-only edits to locked test lines accepted.
+- Open: `src/server/compaction.ts` NOTE_TYPES (due-notes size estimate) does not list `exam-focus`.
+- Run without after_plan on the owner's word (one build after plans 025–027).

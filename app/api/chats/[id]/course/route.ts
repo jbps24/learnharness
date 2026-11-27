@@ -7,7 +7,9 @@
  *         first flags a file whose content changed on disk (changedOnDisk). For a
  *         practice session, lessonNodes names the nodes of the lessons its
  *         inherited proposition methods came from.
- * PATCH → { path, binding }: the sidebar tick. Changes only `binding`.
+ * PATCH → { examFocus }: plan 025. Stores the trimmed exam focus (empty clears it);
+ *         over 1,500 characters: 400. Must be the only key.
+ *         { path, binding }: the sidebar tick. Changes only `binding`.
  *         { path, category }: moves the file between Course material and
  *         Exams (plan 010) or Reference (plan 012); resets it to pending and queues it again.
  *         { path, retry: true }: plan 013. Sets a failed, ticked file back to
@@ -21,7 +23,7 @@
  *         names it, and cancels its queued or running assignment; 400 for a
  *         malformed body, 404 for an unknown chat or path.
  */
-import { clearFailedBookRoutes, emit, fileCategory, fileMaterialKind, removeCourseFile } from "@/src/core";
+import { EXAM_FOCUS_CAP, clearFailedBookRoutes, emit, fileCategory, fileMaterialKind, removeCourseFile } from "@/src/core";
 import { assignAddedCourseFiles, assignReplacedCourseFile, cancelCourseFile, refreshCourseFileChanges, stores, syncBookRoutes } from "@/src/server";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -57,8 +59,20 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
 	const { id } = await ctx.params;
 	const record = stores.chatStore.getChat(id);
 	if (!record) return Response.json({ error: "Unknown chat" }, { status: 404 });
-	const body = (await request.json().catch(() => null)) as { path?: unknown; binding?: unknown; category?: unknown; retry?: unknown; materialKind?: unknown } | null;
+	const body = (await request.json().catch(() => null)) as { path?: unknown; binding?: unknown; category?: unknown; retry?: unknown; materialKind?: unknown; examFocus?: unknown } | null;
 	const isObject = typeof body === "object" && body !== null && !Array.isArray(body);
+	// Plan 025: { examFocus } alone (no path) sets the session's exam focus.
+	if (isObject && "examFocus" in body) {
+		if (Object.keys(body).length !== 1 || typeof body.examFocus !== "string") {
+			return Response.json({ error: "Expected { examFocus: string } on its own" }, { status: 400 });
+		}
+		const examFocus = body.examFocus.trim();
+		if (examFocus.length > EXAM_FOCUS_CAP) return Response.json({ error: "Keep it under 1,500 characters." }, { status: 400 });
+		const { examFocus: _old, ...others } = record.courseMaterial ?? { files: [], methods: [], conflicts: [] };
+		stores.chatStore.setCourseMaterial(id, { ...others, ...(examFocus ? { examFocus } : {}) });
+		emit("course-material-changed", { chatId: id });
+		return Response.json({ ok: true });
+	}
 	const hasCategory = isObject && "category" in body;
 	const hasBinding = isObject && "binding" in body;
 	const hasRetry = isObject && "retry" in body;

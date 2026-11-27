@@ -256,6 +256,7 @@ export interface CourseMaterial {
         sectionIds: string[];
     }>;
     bookRoutes?: BookRoute[];
+    examFocus?: string;
 }
 ```
 
@@ -272,6 +273,7 @@ export interface CourseMaterial {
 - [referenceIndex](#coursematerial-referenceindex)
 - [referencePointers](#coursematerial-referencepointers)
 - [bookRoutes](#coursematerial-bookroutes)
+- [examFocus](#coursematerial-examfocus)
 
 ### CourseMaterial files
 
@@ -338,6 +340,12 @@ referencePointers?: Array<{
 
 ```ts
 bookRoutes?: BookRoute[];
+```
+
+### CourseMaterial examFocus
+
+```ts
+examFocus?: string;
 ```
 
 ## CourseUpdate
