@@ -253,6 +253,36 @@ export function retryLatestReply(
 	void send({ type: "retry-reply" });
 }
 
+/** Post a break action (take, skip, continue) to the break route (plan 027 part 1). */
+export async function postBreakInput(_opts: {
+	chatId: string;
+	input: { type: "take" | "skip" | "continue"; toolCallId: string };
+	setPosting: (posting: boolean) => void;
+	setError: (error: string | undefined) => void;
+	reconcile: () => Promise<unknown> | void;
+	fetchFn?: typeof fetch;
+}): Promise<void> {
+	const { chatId, input, setPosting, setError, reconcile, fetchFn = fetch } = _opts;
+	setPosting(true);
+	setError(undefined);
+	try {
+		const res = await fetchFn(`/api/chats/${chatId}/break`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ input }),
+		});
+		if (!res.ok) {
+			const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+			setError(typeof body?.error === "string" && body.error ? body.error : "Couldn't reach the app. Try again.");
+		}
+		await reconcile();
+	} catch {
+		setError("Couldn't reach the app. Try again.");
+	} finally {
+		setPosting(false);
+	}
+}
+
 /** useLayoutEffect that is silent during SSR (client components still render on the server in Next). */
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -1251,26 +1281,8 @@ export function Chat({
 	);
 	const [breakPosting, setBreakPosting] = useState(false);
 	const [breakError, setBreakError] = useState<string | undefined>();
-	const answerBreak = async (type: "take" | "skip", toolCallId: string) => {
-		setBreakPosting(true);
-		setBreakError(undefined);
-		try {
-			const res = await fetch(`/api/chats/${chatId}/break`, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ input: { type, toolCallId } }),
-			});
-			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-				setBreakError(typeof body?.error === "string" && body.error ? body.error : "Couldn't reach the app. Try again.");
-			}
-			await reconcile();
-		} catch {
-			setBreakError("Couldn't reach the app. Try again.");
-		} finally {
-			setBreakPosting(false);
-		}
-	};
+	const answerBreak = (type: "take" | "skip" | "continue", toolCallId: string) =>
+		postBreakInput({ chatId, input: { type, toolCallId }, setPosting: setBreakPosting, setError: setBreakError, reconcile });
 	const newestBreak = messages
 		.flatMap((m) => m.parts.filter((p) => p.type === "data-break"))
 		.at(-1)?.data as BreakDividerData | undefined;
@@ -2521,7 +2533,9 @@ export function Chat({
 					<BreakScreen
 						takenAt={newestBreak.takenAt}
 						lengthMinutes={newestBreak.lengthMinutes}
-						onContinue={() => { void send({ type: "break-continue", toolCallId: newestBreak.toolCallId }); }}
+						busy={breakPosting}
+						error={breakError}
+						onContinue={() => { void answerBreak("continue", newestBreak.toolCallId); }}
 					/>
 				)}
 				<AbortTurnDialog mode={abortAsk} onClose={closeAbortAsk} onConfirm={confirmAbort} busy={busy} />

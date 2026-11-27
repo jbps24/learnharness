@@ -58,11 +58,11 @@ import { registerTurn, rememberTurnFailure, unregisterTurn } from "./turn-runs.t
 import { persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-service.ts";
 import { newPassStartMessage } from "../core/passes.ts";
 import { hasProbeDone, hasUnresolvedQuestion, newUnitsNoteMessage, pendingPluginQuestionOf, pluginQuestionCallsOf, questionCallsOf } from "../core/native-messages.ts";
-import { breakNotesFor, breakTimings } from "../core/breaks.ts";
+import { breakNotesFor, breakState, breakTimings } from "../core/breaks.ts";
 import { courseNotesFor, examFocusNotesFor, practiceCourseNotesFor } from "../core/course-notes.ts";
 import { samePluginQuestionOccurrence } from "../core/plugin-questions.ts";
 import { composeInstructions } from "../agent/teacher-agent.ts";
-import { ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight, antigravityRequestTrigger, antigravitySummaryFit, antigravityKeptTail, type CompactionDeps } from "./compaction.ts";
+import { BREAK_COMPACTION_FACTOR, ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight, antigravityRequestTrigger, antigravitySummaryFit, antigravityKeptTail, type CompactionDeps } from "./compaction.ts";
 import { COMPACTION_RESERVE_TOKENS } from "../core/compaction.ts";
 import { catalogContextLimits, refreshConnectionCatalog } from "./model-catalog.ts";
 import { emit } from "../core/events.ts";
@@ -310,6 +310,13 @@ setJobRespawn((jobId) => void jobRunner.runJob(jobId));
 // built in this composition root, so the seam is installed here — the
 // tools read it fresh per call (allowed folders + the app's private paths).
 setFileAccessPolicy(fileAccessPolicy);
+
+/** The chat's latest break is taken and not yet ended (plan 027 part 3). */
+function inTakenBreak(chatId: string, effective: ReturnType<typeof effectiveSettings>): boolean {
+	const record = stores.chatStore.getChat(chatId);
+	if (!record) return false;
+	return breakState(record.messages, record.sideChats, breakTimings(effective.breaks), true, Date.now()).latest?.outcome === "taken";
+}
 
 function buildConversationAgent(
 	chatId: string,
@@ -1204,7 +1211,12 @@ export async function handleChatInput(
 				// tests (the extraction precedent — scripted chats are
 				// fixtures; the service itself is pinned directly).
 				if (process.env.NODE_ENV !== "test" && !pendingSideBudgetError && (!requestCycle || requestCycle.dispatched))
-					kickCompaction(() => backgroundCompactionDeps(chatId, { pluginContributions, unknownTools: !!buildAgent }), chatId);
+					kickCompaction(
+						() => backgroundCompactionDeps(chatId, { pluginContributions, unknownTools: !!buildAgent }),
+						chatId,
+						// Plan 027 part 3: in a taken break the learner is away, so compact earlier.
+						inTakenBreak(chatId, effective) ? BREAK_COMPACTION_FACTOR : 1,
+					);
 			},
 		});
 		// The turn is now a live background object: register it so any view

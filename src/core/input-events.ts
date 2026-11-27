@@ -44,6 +44,7 @@ import {
 	newBreakEndedMessage,
 	newBreakNoteMessage,
 	newBreakSkippedMessage,
+	newBreakTakenMessage,
 	newNextMessage,
 	newProblemDismissedMarker,
 	newThinkingMessage,
@@ -88,6 +89,8 @@ export type ChatInput =
 	| { type: "next" }
 	/** Resume after a taken break (plan 002 part 4). */
 	| { type: "break-continue"; toolCallId: string }
+	/** Start a break and compose the return turn (plan 027 part 1). */
+	| { type: "break-take"; toolCallId: string }
 	/** Skip of a one-more-question break offer (plan 011 part 2): the marker plus the teacher's note. */
 	| { type: "break-skip-one-more"; toolCallId: string }
 	/** Retry the latest effect-free teacher reply (plan 006 part 1). */
@@ -305,6 +308,9 @@ export function parseChatInput(input: unknown): ChatInput {
 		case "break-continue":
 			if (typeof i.toolCallId !== "string" || !i.toolCallId) throw new ChatInputError("break-continue input requires toolCallId");
 			return { type: "break-continue", toolCallId: i.toolCallId };
+		case "break-take":
+			if (typeof i.toolCallId !== "string" || !i.toolCallId) throw new ChatInputError("break-take input requires toolCallId");
+			return { type: "break-take", toolCallId: i.toolCallId };
 		case "break-skip-one-more":
 			if (typeof i.toolCallId !== "string" || !i.toolCallId) throw new ChatInputError("break-skip-one-more input requires toolCallId");
 			return { type: "break-skip-one-more", toolCallId: i.toolCallId };
@@ -317,6 +323,9 @@ export function parseChatInput(input: unknown): ChatInput {
 			throw new ChatInputError(`unknown input type: ${String(i.type)}`);
 	}
 }
+
+const BREAK_RETURN_NOTE_TEXT =
+	"[Session note] The learner has just started a break. Write what they will read when they come back: re-orient them in one line (where we are, what's next), then continue teaching. Don't mention the break or its length.";
 
 const ONE_MORE_QUESTION_NOTE_TEXT =
 	'[Session note] The learner wants to answer the one remaining question of this node before the break. Pose it now. After their answer, give one line of feedback and suggest the break (requestedBy "window").';
@@ -408,6 +417,16 @@ export function inputAppends(
 				`[Session note] The learner is back from a ${clock} break. Re-orient them in one line (where we are, what's next), then continue teaching.`,
 				_now,
 			)];
+		}
+		case "break-take": {
+			const latest = breakState(record.messages, record.sideChats, breakTimings(breaks), breaks.enabled, _now).latest;
+			if (!latest || latest.outcome !== "pending" || latest.toolCallId !== input.toolCallId) {
+				throw new ChatInputError("No break offer is open.");
+			}
+			return [
+				newBreakTakenMessage(input.toolCallId, breaks.lengthMinutes, _now),
+				newBreakNoteMessage("return", BREAK_RETURN_NOTE_TEXT, undefined, _now),
+			];
 		}
 		case "break-skip-one-more": {
 			const latest = breakState(record.messages, record.sideChats, breakTimings(breaks), breaks.enabled, _now).latest;

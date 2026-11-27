@@ -61,3 +61,10 @@ Tests: new `tests/break-compaction.test.ts` (taken break + context at 75 % of th
 
 - Gates per part; build + install as `after_plan`.
 - Hand check: take a break → behind the break the teacher's re-orientation appears (check after Continue); Continue shows it with no wait. Take a break, quit the app (Cmd+Q), reopen → no break screen, lesson ready.
+
+## Status per part
+
+- Part 1: **green** 2026-11-27 (build-review/20261127-171007-027-part-1, full, 4 rounds). Open: a failed Continue sets the break error but BreakScreen does not show it; Continue while the return turn runs saves the record beside the running turn (possible write race, unchecked); `prepareUnitCutDuringBreak` now unused but still exported.
+- Part 2: **green** 2026-11-27 (build-review/20261127-175056-027-part-2, full, 5 rounds). The signal handlers call `process.exit(0)` after the sweep.
+- Part 3: **green** 2026-11-27 (build-review/20261127-180744-027-part-3, full, 5 rounds). The chat-handler wiring of the break factor is not covered by a test (the kick is skipped under NODE_ENV=test).
+- after_plan: build + install ok 2026-11-27 ~18:40 (plans 024–027).

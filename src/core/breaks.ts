@@ -146,7 +146,8 @@ function replayClock(
 			trigger = "learner";
 		} else if (cause === "learner") {
 			reset = act(m.timestamp, false);
-			trigger = "learner";
+			// The return turn after Take is not learner activity (plan 027): the learner stays away while it runs.
+			trigger = m.role === "custom" && m.customType === "break-taken" ? "automatic" : "learner";
 		} else if (cause === "automatic") {
 			trigger = "automatic";
 		} else if ((m.role === "assistant" || m.role === "toolResult") && trigger === "learner") {

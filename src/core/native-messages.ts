@@ -517,7 +517,7 @@ export function newReferenceNoteMessage(text: string, digest: string): LhMarkerM
 /** A break session note (plan 002 part 2). Wire-only: the view renders
  *  nothing for it. A fresh window note's windowId is its own id. */
 export function newBreakNoteMessage(
-	kind: "window" | "escalation" | "away" | "one-more-question",
+	kind: "window" | "escalation" | "away" | "one-more-question" | "return",
 	text: string,
 	windowId?: string,
 	now: number = Date.now(),
@@ -887,6 +887,7 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 			if (marker.customType === "compaction" && head !== null) continue;
 			if (marker.customType === "lesson-record" || marker.customType === "compaction-skipped") continue;
 				if (marker.customType === "break-taken" || marker.customType === "break-skipped") continue;
+			if (marker.customType === "break-ended" && !marker.content) continue;
 			const problemSubmission = marker.customType === "plugin-problem-submission" ? readPluginProblemSubmission(marker.details) : null;
 			out.push({
 				role: "user",

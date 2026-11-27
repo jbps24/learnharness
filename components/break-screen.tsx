@@ -16,10 +16,14 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 export function BreakScreen({
 	takenAt,
 	lengthMinutes,
+	busy = false,
+	error,
 	onContinue,
 }: {
 	takenAt: number;
 	lengthMinutes: number;
+	busy?: boolean;
+	error?: string;
 	onContinue: () => void;
 }) {
 	const [now, setNow] = useState(() => Date.now());
@@ -31,7 +35,7 @@ export function BreakScreen({
 	const rootRef = useRef<HTMLDivElement>(null);
 	useInteractionLayer({
 		kind: "view", enabled: true, rootRef,
-		onClose: () => { onContinue(); return "closed"; },
+		onClose: () => { if (busy) return "blocked"; onContinue(); return "closed"; },
 	});
 
 	if (typeof document === "undefined") return null;
@@ -58,7 +62,12 @@ export function BreakScreen({
 				<span className="font-ui text-4xl font-medium tabular-nums">{label}</span>
 			</div>
 			<p className="max-w-sm text-sm text-muted-foreground">{over ? PAST_ZERO : BEFORE_ZERO}</p>
-			<Button type="button" onClick={onContinue}>Continue lesson</Button>
+			<Button type="button" disabled={busy} onClick={onContinue}>Continue lesson</Button>
+			{error && (
+				<p data-testid="break-screen-error" className="text-xs text-destructive">
+					{error}
+				</p>
+			)}
 		</div>,
 		document.body,
 	);

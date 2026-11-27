@@ -300,16 +300,16 @@ export function projectedContextTokens(messages: readonly LhMessage[], systemPro
  *  caller — ensureCompacted). A summary request too large for the provider
  *  is split into chained passes; each partial pass advances the kept
  *  boundary, so the loop ends. Never throws upward past the registry cleanup. */
-async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
-	while ((await compactPass(deps, chatId)) === "partial") { /* chain the next chunk */ }
+async function compact(deps: CompactionDeps, chatId: string, thresholdFactor = 1): Promise<void> {
+	while ((await compactPass(deps, chatId, thresholdFactor)) === "partial") { /* chain the next chunk */ }
 }
 
 /** What the registry runs: the unit cut if due (any outcome), then the
  *  compaction passes — each pass re-checks the threshold itself, so a failed
  *  cut falls back to compaction inside the old unit. */
-async function maintain(deps: CompactionDeps, chatId: string): Promise<void> {
+async function maintain(deps: CompactionDeps, chatId: string, thresholdFactor = 1): Promise<void> {
 	await runUnitCut(deps, chatId);
-	await compact(deps, chatId);
+	await compact(deps, chatId, thresholdFactor);
 }
 
 function unitCutDueFor(record: ChatRecord): boolean {
@@ -319,7 +319,7 @@ function unitCutDueFor(record: ChatRecord): boolean {
 /** One summary + marker. Reads the record fresh, cuts, summarizes, inserts
  *  the marker after the summarized messages, records usage, notifies.
  *  "partial" means only the oldest chunk of the span fit one request. */
-async function compactPass(deps: CompactionDeps, chatId: string): Promise<"done" | "partial"> {
+async function compactPass(deps: CompactionDeps, chatId: string, thresholdFactor = 1): Promise<"done" | "partial"> {
 	// The actual start seam, shared by preflight, background, and manual
 	// callers. An earlier request check is insufficient: a competing answer
 	// may claim ownership while ensureCompacted awaits the structural gate.
@@ -332,7 +332,7 @@ async function compactPass(deps: CompactionDeps, chatId: string): Promise<"done"
 	const model = deps.includeReasoning ? deps.engine.model : undefined;
 	const projected = deps.projectMessages?.(record) ?? messages;
 	const tokensBefore = projectedContextTokens(projected, deps.systemPromptTokens, model);
-	if (tokensBefore <= deps.thresholdTokens && !deps.requestOverLimit?.(projected)) return "done"; // settled beneath while we waited
+	if (tokensBefore <= deps.thresholdTokens * thresholdFactor && !deps.requestOverLimit?.(projected)) return "done"; // settled beneath while we waited
 
 	const tail = deps.keptTail?.(messages, record);
 	if (tail?.noGain) {
@@ -469,13 +469,17 @@ async function compactPass(deps: CompactionDeps, chatId: string): Promise<"done"
 	return "done";
 }
 
+/** During a taken break (the learner is away) compaction starts above this
+ *  share of the threshold instead of above 100 % (plan 027 part 3). */
+export const BREAK_COMPACTION_FACTOR = 0.7;
+
 /**
  * The gate + trigger in one: await any in-flight compaction, then — if
  * the record is STILL over threshold — run one synchronously (the
  * caller's request waits; the owner's structural-gate ruling). Idempotent
  * under concurrency through the registry mutex.
  */
-export async function ensureCompacted(deps: CompactionDeps, chatId: string): Promise<void> {
+export async function ensureCompacted(deps: CompactionDeps, chatId: string, thresholdFactor = 1): Promise<void> {
 	// Skipped under tests, the extraction-trigger precedent: scripted
 	// chats are fixtures — the service itself is tested directly with an
 	// injected summarizer.
@@ -494,13 +498,13 @@ export async function ensureCompacted(deps: CompactionDeps, chatId: string): Pro
 	if (!record) return;
 	const model = deps.includeReasoning ? deps.engine.model : undefined;
 	const projected = deps.projectMessages?.(record) ?? record.messages;
-	if (!unitCutDueFor(record) && projectedContextTokens(projected, deps.systemPromptTokens, model) <= deps.thresholdTokens && !deps.requestOverLimit?.(projected)) return;
+	if (!unitCutDueFor(record) && projectedContextTokens(projected, deps.systemPromptTokens, model) <= deps.thresholdTokens * thresholdFactor && !deps.requestOverLimit?.(projected)) return;
 	const admitted = state().inFlight.get(chatId);
 	if (admitted) {
 		await admitted;
 		return;
 	}
-	const run = maintain(deps, chatId);
+	const run = maintain(deps, chatId, thresholdFactor);
 	state().inFlight.set(chatId, run);
 	try {
 		await run;
@@ -517,14 +521,14 @@ export async function ensureCompacted(deps: CompactionDeps, chatId: string): Pro
  * are silent no-ops. The next turn's ensureCompacted gate picks up
  * whatever this leaves running.
  */
-export function kickCompaction(buildDeps: () => CompactionDeps | null, chatId: string): void {
+export function kickCompaction(buildDeps: () => CompactionDeps | null, chatId: string, thresholdFactor = 1): void {
 	if (state().inFlight.has(chatId)) return;
 	const deps = buildDeps();
 	if (!deps || deps.canStart?.() === false) return;
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
-	if (!unitCutDueFor(record) && projectedContextTokens(record.messages, deps.systemPromptTokens, deps.includeReasoning ? deps.engine.model : undefined) <= deps.thresholdTokens && !deps.requestOverLimit?.(record.messages)) return;
-	const run = maintain(deps, chatId);
+	if (!unitCutDueFor(record) && projectedContextTokens(record.messages, deps.systemPromptTokens, deps.includeReasoning ? deps.engine.model : undefined) <= deps.thresholdTokens * thresholdFactor && !deps.requestOverLimit?.(record.messages)) return;
+	const run = maintain(deps, chatId, thresholdFactor);
 	state().inFlight.set(chatId, run);
 	void run.finally(() => {
 		if (state().inFlight.get(chatId) === run) state().inFlight.delete(chatId);
