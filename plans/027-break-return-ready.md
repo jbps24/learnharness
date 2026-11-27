@@ -17,6 +17,7 @@ Status: **approved** 2026-11-27.
 
 1. Pressing **Take** starts the teacher's return turn in the background right away (re-orient in one line, then continue teaching). It lands behind the full-screen break; **Continue lesson** just closes the break. The return note does not say how long the break was.
 2. Quitting the app during a break ends the break; reopening shows the lesson, not the break screen. (Closing only the window on macOS keeps the app running and the break with it.)
+3. During a taken break, compaction that would be due soon runs while the learner is away: above 70 % of the compaction threshold instead of 100 %.
 
 ## Part 1 — The return turn at Take
 
@@ -43,6 +44,18 @@ Rules (owner decision 2):
 - Text (**confirmed** 2026-11-27, verbatim), the quit note: `[Session note] The learner closed the app during a break and is back now. Re-orient them in one line (where we are, what's next), then continue teaching.`
 
 Tests: new `tests/break-shutdown.test.ts` (taken break → ended with breakMs; reply after take → empty content, else quit note; skipped/ended/no breaks untouched; practice chats untouched; one throwing chat does not stop the rest), new `tests/break-shutdown-register.test.ts` (signal handler and startup sweep call it).
+
+## Part 3 — Compact during the break when it will soon be due
+
+Form: full
+
+Rules (owner decision 3, 2026-11-27): a taken break is the learner's time away, so compaction work that would otherwise hit soon after they return is done during the break.
+- `BREAK_COMPACTION_FACTOR = 0.7` (`src/server/compaction.ts`): during a taken break, compaction starts once the projected context is above 70 % of the compaction threshold (`thresholdTokens`), instead of above 100 %.
+- "During a taken break" = the chat's latest break is `taken` with no `break-ended` (`breakState(...).latest?.outcome === "taken"`, `src/core/breaks.ts`).
+- `kickCompaction` (and the threshold check inside `maintain` / `ensureCompacted` that it runs) takes an optional `thresholdFactor` (default 1). The post-turn kick in `src/server/chat-handler.ts` (the `onFinish` tail) passes `BREAK_COMPACTION_FACTOR` when the chat is in a taken break; so the return turn written at Take (Part 1) is followed, still during the break, by a compaction when the context is above 70 % of the threshold. Below 70 % nothing happens. Outside a break the factor stays 1 (unchanged behaviour). A due unit cut or pass cut runs as today regardless of size.
+- No text changes.
+
+Tests: new `tests/break-compaction.test.ts` (taken break + context at 75 % of the threshold → compaction runs after the return turn; at 60 % → none; no break at 75 % → none; ended or skipped break at 75 % → none; at 105 % outside a break → runs as today).
 
 ## Verification
 
