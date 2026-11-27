@@ -9,6 +9,7 @@ import { DictationBar, joinDictation, useDictation } from "@/components/dictatio
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { cn } from "@/lib/utils";
 import { SidebarToggle } from "@/components/sidebar";
 import { SetupDialog } from "@/components/setup-dialog";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
@@ -50,6 +51,7 @@ export async function startDraftSession(
 	picks?: readonly DraftPick[],
 	starter = new SessionStarter(),
 	settingsIdentity?: string,
+	teachingStyle?: "full" | "overview-first",
 ): Promise<string | null> {
 	const t = text.trim();
 	if (!t) return null;
@@ -60,7 +62,7 @@ export async function startDraftSession(
 	return starter.start(
 		mode === "practice"
 			? { title: t, kind: "practice", ...(picks && picks.length > 0 ? { graphContext: { propositions: picks } } : {}) }
-			: { title: t },
+			: { title: t, ...(teachingStyle === "overview-first" ? { teachingStyle } : {}) },
 		fetchLike,
 		settingsIdentity,
 	);
@@ -79,6 +81,8 @@ export function DraftShell({
 	startError = false,
 	setupCta,
 	mode = "teach",
+	teachingStyle = "full",
+	onTeachingStyleChange,
 	picks = [],
 	onOpenPicker,
 	onClearPicks,
@@ -93,6 +97,8 @@ export function DraftShell({
 	 *  created session carries kind:"practice" and the copy changes
 	 *  (the practice agent opens; no probing). */
 	mode?: "teach" | "practice";
+	teachingStyle?: "full" | "overview-first";
+	onTeachingStyleChange?: (style: "full" | "overview-first") => void;
 	/** The first-run CTA (fix wave chunk B): the same "Set up your models"
 	 *  affordance home carries, rendered above the draft shell — passed by
 	 *  NewSession, which owns the configured state and the SetupDialog. */
@@ -196,7 +202,25 @@ export function DraftShell({
 									)}
 									setup={setupCta}
 								/>
-								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
+								{mode === "teach" && (
+										<div data-testid="teaching-style" role="group" aria-label="Teaching style" className="pointer-events-auto mb-2 flex items-center gap-1 text-xs">
+											{([["full", "Full depth"], ["overview-first", "Overview first"]] as const).map(([style, label]) => (
+												<button
+													key={style}
+													type="button"
+													aria-pressed={teachingStyle === style}
+													onClick={() => onTeachingStyleChange?.(style)}
+													className={cn(
+														"rounded-full border px-3 py-1 transition-colors",
+														teachingStyle === style ? "border-foreground/40 bg-accent text-foreground" : "text-muted-foreground hover:bg-accent",
+													)}
+												>
+													{label}
+												</button>
+											))}
+										</div>
+									)}
+									{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 									<Composer
 										busy={busy}
@@ -255,6 +279,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 	const startingRef = useRef(false);
 	const starterRef = useRef(new SessionStarter());
 	const [startError, setStartError] = useState(false);
+	const [teachingStyle, setTeachingStyle] = useState<"full" | "overview-first">("full");
 	// THE PICK BAR (owner round 10): the draft's lifted pick set + the
 	// snapshot the standalone chain-table picker reads. Lazy — the graph
 	// is fetched on FIRST open only, then reused.
@@ -323,7 +348,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 		setBusy(true);
 		setStartError(false);
 		void startDraftSession(draft, fetch, mode === "practice" ? "practice" : undefined, mode === "practice" ? picksRef.current : undefined,
-			starterRef.current, JSON.stringify(catalog?.slots.strong))
+			starterRef.current, JSON.stringify(catalog?.slots.strong), teachingStyle)
 			.then((target) => {
 				if (target) router.push(target);
 				else { startingRef.current = false; setBusy(false); }
@@ -333,7 +358,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 				setBusy(false);
 				setStartError(true);
 			});
-	}, [router, configured, zeroKeys, catalog, mode]);
+	}, [router, configured, zeroKeys, catalog, mode, teachingStyle]);
 
 	return (
 		<>
@@ -344,6 +369,8 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 				onChange={applyText}
 				onSend={send}
 				mode={mode}
+				teachingStyle={teachingStyle}
+				onTeachingStyleChange={setTeachingStyle}
 				picks={picks}
 				onOpenPicker={openPicker}
 				onClearPicks={() => applyPicks([])}

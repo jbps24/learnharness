@@ -54,7 +54,7 @@ import {
 } from "../core/index.ts";
 import { emit } from "../core/events.ts";
 import { courseNotesFor } from "../core/course-notes.ts";
-import { newestLessonRecord, unitCutDue } from "../core/units.ts";
+import { newestLessonRecord, passCutDue, unitCutDue } from "../core/units.ts";
 import type { ChatStore } from "../core/ports.ts";
 import type { PiEngine } from "../agent/models.ts";
 import { runSubagent } from "../agent/subagents/pi-run.ts";
@@ -313,7 +313,7 @@ async function maintain(deps: CompactionDeps, chatId: string): Promise<void> {
 }
 
 function unitCutDueFor(record: ChatRecord): boolean {
-	return record.tree ? unitCutDue(record.tree, record.messages) : false;
+	return record.tree ? unitCutDue(record.tree, record.messages) || passCutDue(record.messages) : false;
 }
 
 /** One summary + marker. Reads the record fresh, cuts, summarizes, inserts

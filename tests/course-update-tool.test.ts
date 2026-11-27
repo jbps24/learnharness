@@ -74,6 +74,7 @@ function makeHarness(courseMaterial: CourseMaterial | undefined, messages: LhMes
 			storedMaterial = material;
 			saveCount++;
 		},
+		setTeachingStyle: () => {},
 	};
 
 	const tools = createTeacherTools({

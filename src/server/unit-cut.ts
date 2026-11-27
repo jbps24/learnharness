@@ -25,7 +25,8 @@ import {
 	renderLessonRecord,
 } from "../core/lesson-record.ts";
 import { newMessageId } from "../core/native-messages.ts";
-import { currentUnitIndex, newestLessonRecord, teachTags, unitCutDue, unitIndexOf } from "../core/units.ts";
+import { currentPassMessages } from "../core/passes.ts";
+import { currentUnitIndex, newestLessonRecord, passCutIndex, teachTags, unitCutDue, unitIndexOf } from "../core/units.ts";
 import { projectedContextTokens, setRunningUnit, subagentSummarizer, type CompactionDeps } from "./compaction.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
 
@@ -34,7 +35,7 @@ const EMPTY_JUDGMENT: LessonJudgment = { learnerWide: "", commitments: "", nodes
 /** Markers that must not be summarized as lesson content. */
 function withoutMarkers(messages: readonly LhMessage[]): LhMessage[] {
 	return messages.filter(
-		(m) => m.role !== "custom" || (m.customType !== "compaction" && m.customType !== "lesson-record" && m.customType !== "units-note" && m.customType !== "break-note" && m.customType !== "course-files" && m.customType !== "course-method" && m.customType !== "course-update" &&m.customType !== "exam-pattern" && m.customType !== "reference" &&m.customType !== "break-taken" && m.customType !== "break-skipped" && m.customType !== "break-ended"),
+		(m) => m.role !== "custom" || (m.customType !== "compaction" && m.customType !== "lesson-record" && m.customType !== "units-note" && m.customType !== "break-note" && m.customType !== "course-files" && m.customType !== "course-method" && m.customType !== "course-update" &&m.customType !== "exam-pattern" && m.customType !== "reference" &&m.customType !== "break-taken" && m.customType !== "break-skipped" && m.customType !== "break-ended" && m.customType !== "pass-start" && m.customType !== "pass-stayed"),
 	);
 }
 
@@ -60,10 +61,11 @@ export function spanKeyOf(
 }
 
 /** The span and facts a cut into unit `cur` works from. */
-function cutInputs(tree: PlanTree, messages: readonly LhMessage[], cur: number, k: number) {
-	const units = tree.units!;
-	const finished = units.slice(0, cur).map((u) => u.id);
-	const currentUnitId = units[cur]!.id;
+function cutInputs(tree: PlanTree, messages: readonly LhMessage[], cur: number | null, k: number) {
+	const units = tree.units ?? [];
+	// A pass cut (cur null) restarts at the first unit with nothing finished.
+	const finished = cur === null ? [] : units.slice(0, cur).map((u) => u.id);
+	const currentUnitId = units[cur ?? 0]?.id ?? "";
 	const previousRecord = newestLessonRecord(messages);
 	const s = previousRecord ? Math.max(0, messages.findIndex((m) => m.id === previousRecord.details.firstKeptMessageId)) : 0;
 	const taughtIds = [...new Set(teachTags(messages).filter((tag) => tag.messageIndex >= s && tag.messageIndex < k).map((tag) => tag.nodeId))];
@@ -80,7 +82,7 @@ function fitJudgmentPrompt(
 	chatId: string,
 	messages: readonly LhMessage[],
 	tree: PlanTree,
-	cur: number,
+	cur: number | null,
 	k: number,
 ): { prompt: string; taughtIds: string[]; previousJudgment: LessonJudgment | null } | "failed" {
 	const { s, taughtIds, previousJudgment, facts } = cutInputs(tree, messages, cur, k);
@@ -153,17 +155,22 @@ export async function runUnitCut(
 ): Promise<"done" | "failed" | "skipped"> {
 	if (isTurnRunning(chatId)) return "skipped";
 	const record = deps.chatStore.getChat(chatId);
-	if (!record?.tree || !record.tree.units) return "skipped";
+	if (!record?.tree) return "skipped";
 	const tree = record.tree;
 	const messages = record.messages;
-	if (!unitCutDue(tree, messages)) return "skipped";
 
-	const cur = currentUnitIndex(tree, messages)!;
-
-	// The boundary: the earliest teach tag whose node is in the current unit.
-	const firstTag = teachTags(messages).find((tag) => unitIndexOf(tree, tag.nodeId) === cur);
-	if (!firstTag) return "skipped";
-	const k = firstTag.messageIndex;
+	let cur: number | null = null;
+	let k = passCutIndex(messages);
+	if (k < 0) {
+		if (!tree.units || !unitCutDue(tree, messages)) return "skipped";
+		cur = currentUnitIndex(tree, messages)!;
+		// The boundary: the earliest teach tag whose node is in the current unit.
+		// Only the current pass counts: an earlier pass's tag lies before the pass cut's kept span.
+		const passMessages = currentPassMessages(messages);
+		const firstTag = teachTags(passMessages).find((tag) => unitIndexOf(tree, tag.nodeId) === cur);
+		if (!firstTag) return "skipped";
+		k = messages.length - passMessages.length + firstTag.messageIndex;
+	}
 	const { finished, currentUnitId, previousRecord, s, facts } = cutInputs(tree, messages, cur, k);
 
 	// A prepared judgment is used only when its span is the real one; any other entry is dropped.
@@ -175,8 +182,8 @@ export async function runUnitCut(
 	const fitted = reusable ? null : fitJudgmentPrompt(deps, chatId, messages, tree, cur, k);
 	if (fitted === "failed") return "failed";
 
-	setRunningUnit(chatId, cur + 1);
-	emit("compaction-changed", { chatId, running: true, unit: cur + 1 });
+	setRunningUnit(chatId, (cur ?? 0) + 1);
+	emit("compaction-changed", { chatId, running: true, unit: (cur ?? 0) + 1 });
 	try {
 		const computed = reusable ?? (await summarizeLessonJudgment(deps, chatId, fitted!));
 		if (computed === "failed") return "failed";

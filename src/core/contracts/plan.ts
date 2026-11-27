@@ -91,7 +91,9 @@ export function derivePlanStatuses(tree: PlanTree, messages: readonly PartsCarri
 	const ids = new Set(tree.nodes.map((n) => n.id));
 	const runs: string[] = []; // distinct tagged nodes in call order, CONSECUTIVE
 	// duplicates collapsed (several checks on one node = one stay on it)
-	for (const m of messages) {
+	// A pass divider part resets the position: only tags after the newest one count.
+	const passStart = messages.findLastIndex((m) => m.parts.some((p) => p.type === "data-pass-start"));
+	for (const m of messages.slice(passStart + 1)) {
 		for (const part of m.parts) {
 			// Either quizzing tool (quiz/explain) tags position — the mechanic
 			// is a settings switch; the fold recognizes both (owner 2026-09-27).
@@ -136,6 +138,7 @@ export interface PlanToolResult {
 
 import type { LhMessage } from "../native-messages.ts";
 import { posedPluginQuestionOfPart } from "../tool-parts.ts";
+import { currentPassMessages } from "../passes.ts";
 import { teachTags } from "../units.ts";
 
 /** The same derivation over the NATIVE record: quiz CALLS only (any state —
@@ -143,7 +146,7 @@ import { teachTags } from "../units.ts";
 export function derivePlanStatusesLh(tree: PlanTree, messages: readonly LhMessage[]): DerivedPlanStatuses {
 	const ids = new Set(tree.nodes.map((n) => n.id));
 	const runs: string[] = [];
-	for (const { nodeId } of teachTags(messages)) {
+	for (const { nodeId } of teachTags(currentPassMessages(messages))) {
 		if (!ids.has(nodeId)) continue;
 		if (runs.at(-1) !== nodeId) runs.push(nodeId);
 	}

@@ -15,11 +15,13 @@ import {
 import { filterEnabledTools, type EnabledTools } from "../core/pending.ts";
 import type { JobRecord } from "../core/contracts.ts";
 import type { JobStore } from "../core/ports.ts";
+import { currentPassMessages } from "../core/passes.ts";
 import { currentUnitIndex, unitIndexOf } from "../core/units.ts";
 import { jobTools, type DemoInput, type PdfInput, type ResearchInput, type VisualInput } from "./tools/jobs.ts";
 import { planTools, type PlanToolContext } from "./tools/plan.ts";
 import { probeDoneTool, type ProbeDoneContext } from "./tools/probe.ts";
 import { suggestBreakTool } from "./tools/breaks.ts";
+import { startDetailPassTool } from "./tools/passes.ts";
 import { courseRouteTool } from "./tools/course-route.ts";
 import { courseUpdateTool } from "./tools/course-update.ts";
 import { proberGraphTools } from "./tools/graph.ts";
@@ -371,7 +373,7 @@ export function teachTagProblem(
 	const tree = record!.tree!;
 	const units = tree.units;
 	if (!units) return null;
-	const cur = currentUnitIndex(tree, record!.messages ?? [])!;
+	const cur = currentUnitIndex(tree, currentPassMessages(record!.messages ?? []))!;
 	const target = unitIndexOf(tree, nodeId)!;
 	if (target <= cur) return null;
 	if (target >= cur + 2) {
@@ -489,6 +491,7 @@ export function createTeacherTools(
 				breaks: ctx.breaks,
 				now: ctx.now,
 			}),
+			...startDetailPassTool({ chatId: ctx.chatId, chatStore: ctx.chatStore }),
 			...courseRouteTool({ chatId: ctx.chatId, chatStore: ctx.chatStore }),
 			...courseUpdateTool({ chatId: ctx.chatId, chatStore: ctx.chatStore }),
 		},

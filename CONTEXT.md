@@ -58,6 +58,23 @@ _Avoid_: Forced pause, break prompt
 A break suggestion that first offers the one question left to close the node. Keep going then reads "Answer it first": the teacher poses that question, and the break window comes back with the answer to it.
 _Avoid_: Last question prompt
 
+**Overview first**:
+A teaching style chosen when a session starts or switched on in a running one: the course is taught in two passes, an overview pass and then a detail pass, instead of at full depth throughout.
+_Avoid_: Fast mode, skim mode
+
+**Pass**:
+One run of the teacher through all the plan's nodes. Node statuses reset at the start of each pass; the plan popup shows the pass label.
+
+**Overview pass**:
+The first pass of an Overview first session: each node gets its gist (core idea, key result in course notation, why it is needed) in one short turn and exactly one check. A miss gets a one-line correction, no repair, and the node carries a marker in the detail pass. No unit cuts.
+_Avoid_: Summary pass
+
+**Detail pass**:
+The second pass: every node taught in full, with unit cuts as in a Full depth session. At its end the teacher points to a practice session.
+
+**Pass offer**:
+The teacher's offer, at the end of the overview pass, to start the detail pass. It shows as a card in place of the composer: Start detail pass or Keep going in overview.
+
 **Closed point**:
 A moment in the teaching phase where the material just taught is closed: a unit end is the last node of a unit closed, before the teacher moves into the next unit; a node end is a node's check answered correctly with no repair pending. It is no longer a break rule; breaks do not wait for it.
 _Avoid_: Closed block, stopping point, breakpoint

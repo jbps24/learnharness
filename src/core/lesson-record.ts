@@ -7,6 +7,7 @@ import {
 	type NodeJudgment,
 } from "./contracts/chat.ts";
 import { derivePlanStatusesLh, type PlanTree } from "./contracts/plan.ts";
+import { currentPass, currentPassMessages } from "./passes.ts";
 import { probeDoneResultIds, type LhMessage } from "./native-messages.ts";
 import { readPluginQuestionMessageAnnotation } from "./plugin-questions.ts";
 import type { QuestionAnswerData } from "./question-core.ts";
@@ -94,7 +95,12 @@ export function recordFacts(
 	currentUnitId: string,
 	judgmentNodeIds: readonly string[] = [],
 ): string {
-	const checks = checkLines(messages);
+	const pass = currentPass(messages);
+	const checks = checkLines(currentPassMessages(messages));
+	if (pass) {
+		const earlier = checkLines(messages.slice(0, messages.length - currentPassMessages(messages).length));
+		for (const [id, lines] of earlier) checks.set(id, [...lines.map((l) => `overview · ${l}`), ...(checks.get(id) ?? [])]);
+	}
 	const statuses = derivePlanStatusesLh(tree, messages);
 	const byId = new Map(tree.nodes.map((n) => [n.id, n]));
 	const nodeLines = (id: string): string[] => {
@@ -127,6 +133,7 @@ export function recordFacts(
 	out.push(...probeSection(messages));
 
 	out.push("## Current position");
+	if (pass) out.push(`Pass: ${pass === "overview" ? "Overview pass" : "Detail pass"}`);
 	out.push(`Current unit: ${currentUnitLabel}`);
 	const current = statuses.current ? byId.get(statuses.current) : undefined;
 	if (current) out.push(`current node: ${current.title} (${current.id})`);

@@ -18,7 +18,9 @@ import {
 	type PlanLayout,
 } from "@/components/plan-layout";
 import type { LhMessage, PlanBlockData, PlanNodeStatus, PlanTree, PlanUnit } from "@/src/core";
-import { currentUnitIndex, derivedNodeStatus, derivePlanStatuses, finishedUnitIds } from "@/src/core";
+import {
+	currentPass, currentUnitIndex, derivedNodeStatus, derivePlanStatuses, finishedUnitIds, hasUnresolvedQuestion, overviewMisses, phaseAt3Lh,
+} from "@/src/core";
 import { Hint } from "@/components/ui/hint";
 import { useAppearance } from "@/components/settings/appearance";
 import { InteractionLayerOwner, useInteractionLayer } from "./interaction-layers";
@@ -323,6 +325,7 @@ export function PlanDiagram({
 	units,
 	finishedUnitIds,
 	currentUnitId,
+	overviewMissIds,
 }: {
 	/** Unit boxes (plan 001 part 8): none → today's layout, unchanged. The
 	 *  boxes themselves come from `layout` (usePlanLayout with the units). */
@@ -331,6 +334,8 @@ export function PlanDiagram({
 	finishedUnitIds?: readonly string[];
 	/** …and the current unit's box takes the emphasis stroke. */
 	currentUnitId?: string | null;
+	/** Nodes whose overview check missed, marked during a detail pass. */
+	overviewMissIds?: ReadonlySet<string>;
 	/** usePlanLayout's result for these same nodes + edges. */
 	layout: PlanLayout;
 	nodes: readonly LayoutNode[];
@@ -495,6 +500,7 @@ export function PlanDiagram({
 						transform={`translate(${layout.x.get(n.id) ?? 0}, ${layout.y.get(n.id) ?? 0})`}
 						data-testid={`plan-node-${n.id}`}
 						data-status={status}
+							data-overview-miss={overviewMissIds?.has(n.id) ? "true" : undefined}
 						className={mutedNodes.has(n.id) ? "opacity-40" : undefined}
 					>
 						{/* Rectangular — no corner rounding (owner). */}
@@ -504,7 +510,8 @@ export function PlanDiagram({
 							className={monochrome ? MONO_BOX : BOX[status]}
 							strokeWidth={STROKE_W}
 						/>
-						{glow && (
+						{overviewMissIds?.has(n.id) && <circle cx={w} cy={0} r={4} className="fill-amber-500" />}
+							{glow && (
 							// The current node's highlight: faint yellow, blurred so it
 							// bleeds over the edges — static, no pulse (owner, round 6).
 							// Paints ABOVE the box fill (owner, round 10): the round-9
@@ -625,7 +632,7 @@ const POPUP_PAD = GLOW_REACH;
  * territory. Surface 80% + blur (owner decision): the transcript ghosts
  * through while the focus owns the session area.
  */
-export function PlanPopup({ messages, nativeMessages, onClose }: { messages: readonly PopupMessage[]; nativeMessages?: readonly LhMessage[]; onClose: () => void }) {
+export function PlanPopup({ messages, nativeMessages, onClose, busy, offerOpen, onStartOverviewPass }: { messages: readonly PopupMessage[]; nativeMessages?: readonly LhMessage[]; onClose: () => void; busy?: boolean; offerOpen?: boolean; onStartOverviewPass?: () => void | Promise<void> }) {
 	const tree = useMemo(() => latestTree(messages), [messages]);
 	// Unit state (plan 001 part 8) derives from the native record: finished
 	// units mute, the current unit's box takes the emphasis stroke.
@@ -640,6 +647,16 @@ export function PlanPopup({ messages, nativeMessages, onClose }: { messages: rea
 		[tree, messages],
 	);
 	const statusOf = (id: string): PlanNodeStatus => (statuses ? derivedNodeStatus(statuses, id) : "upcoming");
+	// Passes (plan 024 part 5): the label, the missed-check markers (detail
+	// pass only), and the Start overview pass button's gate.
+	const pass = useMemo(() => (nativeMessages ? currentPass(nativeMessages) : null), [nativeMessages]);
+	const overviewMissIds = useMemo(
+		() => (nativeMessages && pass === "detail" ? overviewMisses(nativeMessages) : undefined),
+		[nativeMessages, pass],
+	);
+	const canStartOverview =
+		!!nativeMessages && !busy && !offerOpen && phaseAt3Lh(nativeMessages) === "teach" && !hasUnresolvedQuestion(nativeMessages);
+	const [confirmingOverview, setConfirmingOverview] = useState(false);
 
 	const rootRef = useRef<HTMLDivElement>(null);
 	const layer = useInteractionLayer({
@@ -773,13 +790,51 @@ export function PlanPopup({ messages, nativeMessages, onClose }: { messages: rea
 			<div className="mb-2 flex items-center gap-2">
 				<span className="text-sm font-medium">The plan</span>
 				<span className="text-xs text-muted-foreground">live — statuses derive from your check outcomes</span>
+					{pass && (
+						<span data-testid="plan-popup-pass" className="rounded-sm border px-1.5 py-0.5 text-xs font-medium">
+							{pass === "detail" ? "Detail pass" : "Overview pass"}
+						</span>
+					)}
+					{onStartOverviewPass && (confirmingOverview ? (
+						<span className="ml-auto flex items-center gap-2">
+							<span className="text-xs text-muted-foreground">Start a new overview pass over all nodes?</span>
+							<button
+								type="button"
+								onClick={() => setConfirmingOverview(false)}
+								className="rounded-lg px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+							>
+								Cancel
+							</button>
+							<button
+								type="button"
+								disabled={!canStartOverview}
+								onClick={() => {
+									setConfirmingOverview(false);
+									void onStartOverviewPass();
+								}}
+								className="rounded-lg border px-2 py-1 text-xs transition-colors hover:bg-accent disabled:opacity-50"
+							>
+								Confirm
+							</button>
+						</span>
+					) : (
+						<button
+							type="button"
+							disabled={!canStartOverview}
+							onClick={() => setConfirmingOverview(true)}
+							data-testid="plan-popup-start-overview"
+							className="ml-auto rounded-lg border px-2 py-1 text-xs transition-colors hover:bg-accent disabled:opacity-50"
+						>
+							Start overview pass
+						</button>
+					))}
 				<Hint label="Close" binding="escape" side="left">
 <button
 					type="button"
 					onClick={onClose}
 					aria-label="Close"
 					data-testid="plan-popup-close"
-					className="ml-auto rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					className={cn(!onStartOverviewPass && "ml-auto", "rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground")}
 				>
 					<XIcon className="size-4" />
 				</button>
@@ -823,6 +878,7 @@ export function PlanPopup({ messages, nativeMessages, onClose }: { messages: rea
 								currentUnitId={currentUnitId}
 								statusOf={statusOf}
 								glowId={statuses?.current ?? null}
+									overviewMissIds={overviewMissIds}
 								markerId={markerId}
 								pad={POPUP_PAD}
 								naturalSize

@@ -56,6 +56,7 @@ import { sideChats, type SideChatService } from "./side-chat.ts";
 import { SIDE_CONTEXT_BUDGET_ERROR, sideBudgetRetryDrops, sideContextWindow } from "./side-context-budget.ts";
 import { registerTurn, rememberTurnFailure, unregisterTurn } from "./turn-runs.ts";
 import { persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-service.ts";
+import { newPassStartMessage } from "../core/passes.ts";
 import { hasProbeDone, hasUnresolvedQuestion, newUnitsNoteMessage, pendingPluginQuestionOf, pluginQuestionCallsOf, questionCallsOf } from "../core/native-messages.ts";
 import { breakNotesFor, breakTimings } from "../core/breaks.ts";
 import { courseNotesFor, practiceCourseNotesFor } from "../core/course-notes.ts";
@@ -454,7 +455,7 @@ export function backgroundCompactionDeps(
 /** The route-facing entry: parse {chatId, input} and run one turn. */
 export async function handleChatRequest(
 	req: Request,
-	buildAgent?: (opts: AgentBuildOptions & { teaching: boolean }) => TeachingAgent,
+	buildAgent?: (opts: Omit<AgentBuildOptions, "messages"> & { messages: LhMessage[]; teaching: boolean }) => TeachingAgent,
 	sideContext: Pick<SideChatService, "snapshot"> = sideChats,
 ): Promise<Response> {
 	let body: { chatId?: unknown; input?: unknown };
@@ -485,7 +486,7 @@ export async function handleChatRequest(
 export async function handleChatInput(
 	chatId: string,
 	input: TurnInput,
-	buildAgent?: (opts: AgentBuildOptions & { teaching: boolean }) => TeachingAgent,
+	buildAgent?: (opts: Omit<AgentBuildOptions, "messages"> & { messages: LhMessage[]; teaching: boolean }) => TeachingAgent,
 	sideContext: Pick<SideChatService, "snapshot"> = sideChats,
 ): Promise<Response> {
 	await reconcilePluginQuestionCompatibility(stores.chatStore, chatId);
@@ -877,6 +878,14 @@ export async function handleChatInput(
 		&& record.tree && record.tree.nodes.length >= 1 && !record.tree.units
 		&& !record.messages.some((m) => m.role === "custom" && m.customType === "units-note")
 	) appends = [...appends, newUnitsNoteMessage()];
+	// Plan 024 part 3: an overview-first session's first pass starts once the probe is done.
+	if (
+		appends.length > 0 && input.type !== "retry" && record.kind !== "practice"
+		&& record.teachingStyle === "overview-first"
+		&& hasProbeDone(record.messages)
+		&& !record.messages.some((m) => m.role === "custom" && m.customType === "pass-start")
+		&& !appends.some((m) => m.role === "custom" && m.customType === "pass-start")
+	) appends = [...appends, newPassStartMessage("overview")];
 	// Plan 002 part 4 (choice 8): break notes ride learner inputs of a teaching turn only.
 	const learnerInput = input.type === "text" || input.type === "answer" || input.type === "plugin-question-answer"
 		|| input.type === "plugin-problem-submission" || input.type === "thinking";
@@ -1052,7 +1061,7 @@ export async function handleChatInput(
 	// problem + conclude. buildAgent stays honored (the test seam is
 	// uniform across kinds).
 	const constructed: TeachingAgent = buildAgent
-		? buildAgent({ ...agentOpts, teaching })
+		? buildAgent({ ...agentOpts, messages: agentMessages, teaching })
 		: buildConversationAgent(chatId, record.kind, effective, teaching, agentOpts);
 
 	// A test-injected agent gets no usage collector (tests assert the

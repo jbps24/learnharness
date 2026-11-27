@@ -675,6 +675,17 @@ function projectMarker(marker: LhMarkerMessage, out: LhViewMessage[]): void {
 		case "break-ended":
 			// Plan 002 part 6: markers render nothing; the divider comes from the call.
 			return;
+		case "pass-start":
+			// Plan 024 part 1: the pass divider; the plan fold resets at it.
+			out.push({
+				id: marker.id,
+				role: "user",
+				parts: [{ type: "data-pass-start", id: `ps_${marker.id}`, data: marker.details }],
+			});
+			return;
+		case "pass-stayed":
+			// Plan 024 part 1: renders nothing; it only closes the offer.
+			return;
 		case "units-note":
 			// Wire-only session note (plan 001 part 6): renders nothing.
 			return;

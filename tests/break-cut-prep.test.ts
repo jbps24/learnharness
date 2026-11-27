@@ -99,6 +99,7 @@ function createMemoryChatStore(initial: ChatRecord): ChatStore {
 		updateSideChats: () => null,
 		getCourseMaterial: () => null,
 		setCourseMaterial: () => {},
+		setTeachingStyle: () => {},
 	};
 }
 

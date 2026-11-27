@@ -101,8 +101,46 @@ Form: light
 - `CONTEXT.md`: Overview first, Pass, Overview pass, Detail pass, Pass offer. `docs/architecture.md`: one paragraph under teaching.
 - Tests: new `tests/render-pass-dock.test.tsx`, `tests/plan-popup-pass.test.tsx`, `tests/new-session-teaching-style.test.tsx`.
 
+## Part 6 — The confirmed texts and the missing guard
+
+Form: full
+
+Parts 1–5 were run without the plan's shared Texts section (the ladder hands each part only its own section), so these confirmed texts and one guard are missing or differ. Every text below is **confirmed** 2026-11-27 and is used verbatim; replace what is there now.
+
+- **Wire notes** (`src/core/passes.ts` `newPassStartMessage`): the marker's `content` is the pass's session note, and it reaches the teacher like the `break-ended` note does (today it is `""`, so the teacher is never told a pass started). Overview: `[Session note] The overview pass starts now, at the first node of unit 1.` Detail: `[Session note] The detail pass starts now, at the first node of unit 1.`
+- **Teacher fragment** `src/agent/prompts/teacher/15-passes.md`, whole file replaced by:
+
+  ```
+  ## Passes
+
+  Some lessons run Overview first: the whole plan once briefly (the overview pass), then once in depth (the detail pass). A [Session note] says when a pass starts; the lesson record names the current pass. Lessons without passes ignore this section.
+
+  **Overview pass.** Every node in plan order, one short turn each: its core idea, its key result in the course notation, and what it is needed for. Then exactly one check on that gist (`type` "check"). A miss gets a one-line correction and you move on; the detail pass repairs it. No predictions, no step-by-step derivations. When the last node's check is answered, sum up the overview in one line, call `start_detail_pass` and end your turn.
+
+  **Detail pass.** The full method above, from the first node of unit 1. Measure before teaching: a node the learner still holds gets its check and you move on; slow down where the overview check missed or the record shows open points. When the last node is closed, close the lesson and suggest a practice session for exam-style problems.
+
+  **Presenting the plan** in an Overview-first lesson: say in one sentence that the lesson runs through the map twice, first briefly, then in depth.
+  ```
+- **`start_detail_pass`** (`src/agent/tools/passes.ts`): add the missing guard, checked after the not-overview guard and before the open-question guard: every node of the tree is `current` or `visited` in the current pass (`derivePlanStatusesLh(tree, currentPassMessages(messages))`); otherwise refuse with `The overview has not reached every node yet: {ids}.` where `{ids}` are the missing node ids in tree order joined by `, `. Texts: not in an overview pass → `This lesson is not in an overview pass.`; open question → `A question is still open. Offer the detail pass after it is answered.`; offer open → `A detail-pass offer is already open.`; success → `Detail pass offered. End your turn now; the learner chooses in the app.`
+- **Pass card** (`components/pass-dock.tsx`): heading `Overview done`, line `Every node has had its overview. Next: the detail pass, from unit 1.` (buttons unchanged: `Start detail pass` / `Keep going in overview`).
+- **Plan popup confirm** (`components/plan-block.tsx` `PlanPopup`): the inline confirm step shows the title `Start an overview pass?` and the body `The tutor goes through every node briefly, one check each, then offers a detail pass. The conversation so far is replaced by the lesson record.`; its buttons read `Start` (was `Confirm`) and `Cancel`.
+- **Missed marker**: the amber circle in `PlanDiagram` carries an SVG `<title>` `Missed in the overview pass`.
+- **New session** (`components/new-session.tsx`): a visible label `Teaching style` before the two choices; each choice shows its description (as the button's `title` and as a short muted line under the group for the selected one): `Full depth` — `Every node in depth, once.`; `Overview first` — `All nodes briefly first, then again in depth. Good for exam prep.`
+- **Transcript dividers** (`components/chat.tsx`, beside the `data-break` case): the `data-pass-start` part renders a divider reading `Overview pass` / `Detail pass` (new `components/pass-divider.tsx`, styled like the break divider's settled state).
+- Tests: new `tests/pass-texts.test.ts` (both notes as marker content and in the teacher's model input; fragment file equals the text above; every tool text including the new guard with ids in tree order, and the guard passing once all nodes are current/visited), new `tests/pass-texts-ui.test.tsx` (card heading and line, confirm title/body/`Start`, missed-marker title, new-session label and both descriptions, both dividers). Updated (named here): tests of Parts 3 and 5 that assert the old texts (`tests/start-detail-pass-tool.test.ts`, `tests/render-pass-dock.test.tsx`, `tests/plan-popup-pass.test.tsx`), only in their text assertions.
+
 ## Verification
 
 - Each part: tests first and locked; gates `npm run typecheck`, `npm run lint`, `npm test`.
 - After the last part: build + install (ladder `after_plan`).
 - Hand check: (a) new Overview-first session on a small topic: plan prose names both passes; overview gives gist + one check per node, no unit cuts; card appears after the last node; Start detail pass cuts and restarts the map at unit 1 with missed markers. (b) Back up `chat_mvvbllhn_781793fa.json`, then in SpeechSignalProcessing press Start overview pass: lesson record appears, map resets, teacher starts at `db`.
+
+## Status per part
+
+- Part 1: **green** 2026-11-27 (build-review/20261127-093816-024-part-1, full, 3 rounds).
+- Part 2: **green** 2026-11-27 (build-review/20261127-101930-024-part-2, full, 3 rounds).
+- Part 3: **green** 2026-11-27 (build-review/20261127-104016-024-part-3, full, 3 rounds); texts and the nodes-left guard were missing, see Part 6.
+- Part 4: **green** 2026-11-27 (build-review/20261127-110243-024-part-4, full, 2 rounds).
+- Part 5: **green** 2026-11-27 after one `--issue` round (build-review/20261127-113130-024-part-5 not green; build-review/20261127-115357-024-part-5 green: pass card gated on the turn's end; two cast-only edits to locked test lines accepted). Its after_plan build was stopped on the owner's word (one build after plan 025).
+- Part 6: not run.
+

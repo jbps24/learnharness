@@ -123,8 +123,9 @@ import { CoverageRing } from "@/components/extraction-coverage";
 import { Button } from "@/components/ui/button";
 import { BreakDivider, type BreakDividerData } from "@/components/break-divider";
 import { BreakDock } from "@/components/break-dock";
+import { PassDock } from "@/components/pass-dock";
 import { BreakScreen } from "@/components/break-screen";
-import { BREAK_DEFAULTS, resolveSettings, breakTimings, learningClock, learningMinutes, dividerState, openBreakOffer } from "@/src/core";
+import { BREAK_DEFAULTS, resolveSettings, breakTimings, learningClock, learningMinutes, dividerState, openBreakOffer, passOfferState } from "@/src/core";
 import {
 	activeProblemOf,
 	pendingQuestionOf,
@@ -1273,6 +1274,30 @@ export function Chat({
 		.flatMap((m) => m.parts.filter((p) => p.type === "data-break"))
 		.at(-1)?.data as BreakDividerData | undefined;
 	const breakOffer = openBreakOffer(newestBreak, breakAway, busy);
+	// The detail-pass offer (plan 024 part 5): a card in the dock like the break offer.
+	const passOffer = useMemo(() => openPassOffer(nativeMessages, busy), [nativeMessages, busy]);
+	const [passPosting, setPassPosting] = useState(false);
+	const [passError, setPassError] = useState<string | undefined>();
+	const postPass = async (input: { type: "start-overview" } | { type: "start-detail" | "stay"; toolCallId: string }) => {
+		setPassPosting(true);
+		setPassError(undefined);
+		try {
+			const res = await fetch(`/api/chats/${chatId}/pass`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ input }),
+			});
+			if (!res.ok) {
+				const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+				setPassError(typeof body?.error === "string" && body.error ? body.error : "Couldn't reach the app. Try again.");
+			}
+			await reconcile();
+		} catch {
+			setPassError("Couldn't reach the app. Try again.");
+		} finally {
+			setPassPosting(false);
+		}
+	};
 	const sendAllowed = !pluginOwnsDock && reconciliation === "ready" && !pending && !activeProblem && !compacting && !submissionRunner.occupied;
 	const pendingTextTarget = textTarget();
 	const pendingTextInput = !!pendingTextTarget && !!pluginManager?.hasPendingSubmissionInput(pendingTextTarget);
@@ -2354,6 +2379,14 @@ export function Chat({
 							onSkip={() => { void answerBreak("skip", breakOffer.toolCallId); }}
 						/>
 					) : undefined}
+					passOffer={passOffer ? (
+						<PassDock
+							busy={busy || passPosting}
+							error={passError}
+							onStartDetail={() => { void postPass({ type: "start-detail", toolCallId: passOffer.toolCallId }); }}
+							onStay={() => { void postPass({ type: "stay", toolCallId: passOffer.toolCallId }); }}
+						/>
+					) : undefined}
 					composer={
 						<ChatSessionComposer
 							// Stop aborts ANY in-flight turn (stream-reattach wave): the
@@ -2452,7 +2485,19 @@ export function Chat({
 						onClose={() => setFigureFocus(null)}
 					/>
 				)}
-				{planOpen && <PlanPopup messages={messages} nativeMessages={nativeMessages} onClose={() => setPlanOpen(false)} />}
+				{planOpen && (
+					<PlanPopup
+						messages={messages}
+						nativeMessages={nativeMessages}
+						onClose={() => setPlanOpen(false)}
+						busy={busy || passPosting}
+						offerOpen={!!breakOffer || !!passOffer}
+						onStartOverviewPass={async () => {
+							setPlanOpen(false);
+							await postPass({ type: "start-overview" });
+						}}
+					/>
+				)}
 				<SelectionToolbar viewport={transcriptElement} actions={selectionActions} />
 				{citationEdit && (
 					<CitationCommentPopover
@@ -2615,6 +2660,15 @@ export function shouldStampGeometryMute(nextH: number, prevH: number, pending: b
 	return pending && nextH > prevH + 1;
 }
 
+/** The detail-pass offer the dock shows in place of the composer (plan 024
+ *  part 5): only once the turn has ended, like openBreakOffer. Pure for tests. */
+export function openPassOffer(
+	messages: readonly LhMessage[],
+	busy: boolean,
+): { toolCallId: string } | null {
+	return busy ? null : passOfferState(messages);
+}
+
 /** Reports the transcript's scroll element once StickToBottom attaches it
  *  (its ref lands after first render, like SessionMessageNavigation's). */
 function TranscriptElementReporter({ onElement }: { onElement: (element: HTMLElement | null) => void }) {
@@ -2665,6 +2719,7 @@ export function DockOverlay({
 	setupCta,
 	queuedSteers,
 	breakOffer,
+	passOffer,
 }: {
 	viewReader?: SessionInputViewReader;
 	viewTargets?: SessionViewTargets;
@@ -2745,6 +2800,7 @@ export function DockOverlay({
 	/** The open break offer's card (plan 023): replaces the composer when no
 	 *  question, plugin question or practice problem owns the dock. */
 	breakOffer?: React.ReactNode;
+	passOffer?: React.ReactNode;
 }) {
 	const controller = useOptionalInteractionLayers();
 	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
@@ -2839,7 +2895,7 @@ export function DockOverlay({
 		? `question:${pending.key}`
 		: practice
 			? `practice:${pluginPractice?.snapshot.problemId ?? practice.toolCallId}`
-			: breakOffer ? "break" : "chat";
+			: breakOffer ? "break" : passOffer ? "pass" : "chat";
 
 	useLayoutEffect(() => {
 		if (!viewReader || !viewTargets) return;
@@ -3252,7 +3308,7 @@ export function DockOverlay({
 									compactionRunning={compactionRunning}
 								/>
 							) : (
-								breakOffer ?? composer
+								breakOffer ?? passOffer ?? composer
 							)}
 						</div>
 					</div>
