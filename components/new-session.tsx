@@ -203,11 +203,14 @@ export function DraftShell({
 									setup={setupCta}
 								/>
 								{mode === "teach" && (
-										<div data-testid="teaching-style" role="group" aria-label="Teaching style" className="pointer-events-auto mb-2 flex items-center gap-1 text-xs">
-											{([["full", "Full depth"], ["overview-first", "Overview first"]] as const).map(([style, label]) => (
+										<div className="pointer-events-auto mb-2">
+										<div data-testid="teaching-style" role="group" aria-label="Teaching style" className="flex items-center gap-1 text-xs">
+											<span className="mr-1 text-muted-foreground">Teaching style</span>
+											{([["full", "Full depth", "Every node in depth, once."], ["overview-first", "Overview first", "All nodes briefly first, then again in depth. Good for exam prep."]] as const).map(([style, label, description]) => (
 												<button
 													key={style}
 													type="button"
+													title={description}
 													aria-pressed={teachingStyle === style}
 													onClick={() => onTeachingStyleChange?.(style)}
 													className={cn(
@@ -218,6 +221,10 @@ export function DraftShell({
 													{label}
 												</button>
 											))}
+										</div>
+										<p className="mt-1 text-xs text-muted-foreground">
+											{teachingStyle === "overview-first" ? "All nodes briefly first, then again in depth. Good for exam prep." : "Every node in depth, once."}
+										</p>
 										</div>
 									)}
 									{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}

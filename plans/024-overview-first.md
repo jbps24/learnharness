@@ -142,5 +142,5 @@ Parts 1–5 were run without the plan's shared Texts section (the ladder hands e
 - Part 3: **green** 2026-11-27 (build-review/20261127-104016-024-part-3, full, 3 rounds); texts and the nodes-left guard were missing, see Part 6.
 - Part 4: **green** 2026-11-27 (build-review/20261127-110243-024-part-4, full, 2 rounds).
 - Part 5: **green** 2026-11-27 after one `--issue` round (build-review/20261127-113130-024-part-5 not green; build-review/20261127-115357-024-part-5 green: pass card gated on the turn's end; two cast-only edits to locked test lines accepted). Its after_plan build was stopped on the owner's word (one build after plan 025).
-- Part 6: not run.
+- Part 6: **green** 2026-11-27 (build-review/20261127-120356-024-part-6, full, 2 rounds; run without after_plan on the owner's word: one build after plans 025–027).
 

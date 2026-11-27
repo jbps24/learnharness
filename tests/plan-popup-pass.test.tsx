@@ -259,8 +259,8 @@ describe("PlanPopup pass UI", () => {
 					startBtnAgain.click();
 				});
 				const confirmBtn = [...document.querySelectorAll("button")].find((b) => {
-					const text = b.textContent ?? "";
-					return /confirm|start overview pass/i.test(text) && !text.includes("Cancel");
+					const text = (b.textContent ?? "").trim();
+					return /^start$/i.test(text);
 				});
 				assert.ok(confirmBtn, "expected confirm button");
 				act(() => {

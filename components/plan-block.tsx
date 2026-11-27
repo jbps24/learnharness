@@ -510,7 +510,11 @@ export function PlanDiagram({
 							className={monochrome ? MONO_BOX : BOX[status]}
 							strokeWidth={STROKE_W}
 						/>
-						{overviewMissIds?.has(n.id) && <circle cx={w} cy={0} r={4} className="fill-amber-500" />}
+						{overviewMissIds?.has(n.id) && (
+								<circle cx={w} cy={0} r={4} className="fill-amber-500">
+									<title>Missed in the overview pass</title>
+								</circle>
+							)}
 							{glow && (
 							// The current node's highlight: faint yellow, blurred so it
 							// bleeds over the edges — static, no pulse (owner, round 6).
@@ -797,7 +801,10 @@ export function PlanPopup({ messages, nativeMessages, onClose, busy, offerOpen, 
 					)}
 					{onStartOverviewPass && (confirmingOverview ? (
 						<span className="ml-auto flex items-center gap-2">
-							<span className="text-xs text-muted-foreground">Start a new overview pass over all nodes?</span>
+							<span className="max-w-md text-xs text-muted-foreground">
+									<span className="block font-medium text-foreground">Start an overview pass?</span>
+									The tutor goes through every node briefly, one check each, then offers a detail pass. The conversation so far is replaced by the lesson record.
+								</span>
 							<button
 								type="button"
 								onClick={() => setConfirmingOverview(false)}
@@ -814,7 +821,7 @@ export function PlanPopup({ messages, nativeMessages, onClose, busy, offerOpen, 
 								}}
 								className="rounded-lg border px-2 py-1 text-xs transition-colors hover:bg-accent disabled:opacity-50"
 							>
-								Confirm
+								Start
 							</button>
 						</span>
 					) : (

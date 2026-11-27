@@ -111,7 +111,7 @@ describe("pass-start ChatInput", () => {
 		assert.equal(marker.role, "custom");
 		assert.equal(marker.customType, "pass-start");
 		assert.equal(marker.display, true);
-		assert.equal(marker.content, "");
+		assert.equal(marker.content, "[Session note] The overview pass starts now, at the first node of unit 1.");
 		assert.deepEqual(marker.details, { pass: "overview" });
 		assert.equal(marker.timestamp, now);
 	});
@@ -198,7 +198,7 @@ describe("pass-start ChatInput", () => {
 		assert.equal(marker.role, "custom");
 		assert.equal(marker.customType, "pass-start");
 		assert.equal(marker.display, true);
-		assert.equal(marker.content, "");
+		assert.equal(marker.content, "[Session note] The detail pass starts now, at the first node of unit 1.");
 		assert.deepEqual(marker.details, { pass: "detail" });
 		assert.equal(marker.timestamp, now);
 	});

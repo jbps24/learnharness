@@ -122,6 +122,7 @@ import {
 import { CoverageRing } from "@/components/extraction-coverage";
 import { Button } from "@/components/ui/button";
 import { BreakDivider, type BreakDividerData } from "@/components/break-divider";
+import { PassDivider, type PassDividerData } from "@/components/pass-divider";
 import { BreakDock } from "@/components/break-dock";
 import { PassDock } from "@/components/pass-dock";
 import { BreakScreen } from "@/components/break-screen";
@@ -2026,6 +2027,8 @@ export function Chat({
 													/>
 												);
 											}
+											case "data-pass-start":
+												return <PassDivider key={pi} data={part.data as PassDividerData} />;
 											case "data-plugin-problem-submission": {
 												const submitted = readPluginProblemSubmission(part.data);
 												return <div key={pi} data-find-part={part.id} className="contents"><PluginProblemSubmitted data={part.data} snapshot={submitted ? pluginProblemById(nativeMessages, submitted.problemId) : null} chatId={chatId} /></div>;

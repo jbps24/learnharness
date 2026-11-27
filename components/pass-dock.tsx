@@ -15,8 +15,8 @@ export function PassDock({
 }) {
 	return (
 		<div data-testid="pass-dock" className="flex flex-col gap-1 px-4 py-3">
-			<p className="font-ui text-sm font-medium">Ready for the detail pass?</p>
-			<p className="text-xs text-muted-foreground">The overview is done. The detail pass goes through every node in full.</p>
+			<p className="font-ui text-sm font-medium">Overview done</p>
+			<p className="text-xs text-muted-foreground">Every node has had its overview. Next: the detail pass, from unit 1.</p>
 			<div className="mt-1 flex flex-wrap items-center gap-2">
 				<Button type="button" size="sm" disabled={busy} onClick={onStartDetail}>
 					Start detail pass

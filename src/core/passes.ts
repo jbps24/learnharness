@@ -8,7 +8,7 @@ export function newPassStartMessage(pass: PassKind, now: number = Date.now()): L
 		id: newMessageId(),
 		role: "custom",
 		customType: "pass-start",
-		content: "",
+		content: `[Session note] The ${pass} pass starts now, at the first node of unit 1.`,
 		display: true,
 		details: { pass },
 		timestamp: now,

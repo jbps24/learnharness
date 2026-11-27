@@ -2,7 +2,8 @@ import { Type } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { serverExecute } from "../tool-execute.ts";
 import { hasUnresolvedQuestion } from "../../core/native-messages.ts";
-import { currentPass, passOfferState } from "../../core/passes.ts";
+import { derivePlanStatusesLh } from "../../core/contracts/plan.ts";
+import { currentPass, currentPassMessages, passOfferState } from "../../core/passes.ts";
 import type { ChatStore } from "../../core/ports.ts";
 
 export interface PassToolContext {
@@ -13,9 +14,9 @@ export interface PassToolContext {
 const startDetailPassInput = Type.Object({});
 
 const OK1 = "Detail pass offered. End your turn now; the learner chooses in the app.";
-const R1 = "This session is not in an overview pass, so there is no detail pass to start.";
-const R2 = "A question is still open. Offer the detail pass after it is answered and the step is closed.";
-const R3 = "A detail pass offer is already open.";
+const R1 = "This lesson is not in an overview pass.";
+const R2 = "A question is still open. Offer the detail pass after it is answered.";
+const R3 = "A detail-pass offer is already open.";
 
 /**
  * start_detail_pass — the teacher's end-of-overview offer. SERVER-SIDE.
@@ -35,7 +36,12 @@ export function startDetailPassTool(ctx: PassToolContext): Record<string, AgentT
 				const record = ctx.chatStore.getChat(ctx.chatId);
 				if (!record) return { ok: false, error: `Chat not found: ${ctx.chatId}` };
 				if (currentPass(record.messages) !== "overview") return refuse(R1);
-				if (hasUnresolvedQuestion(record.messages)) return refuse(R2);
+				if (record.tree) {
+						const statuses = derivePlanStatusesLh(record.tree, currentPassMessages(record.messages));
+						const missing = record.tree.nodes.map((n) => n.id).filter((id) => id !== statuses.current && !statuses.visited.has(id));
+						if (missing.length > 0) return refuse(`The overview has not reached every node yet: ${missing.join(", ")}.`);
+					}
+					if (hasUnresolvedQuestion(record.messages)) return refuse(R2);
 				if (passOfferState(record.messages)) return refuse(R3);
 				return { text: OK1, details: { ok: true } };
 			}),
