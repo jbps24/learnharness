@@ -56,5 +56,6 @@ Tests: new `tests/reading-position-live.test.tsx` (layout mocked: the stop fires
 
 ## Status per part
 
-- Part 1: not run.
-- Part 2: not run.
+- Part 1: **green** 2026-11-28 (build-review/20261128-135902-029-part-1, light, 1 round).
+- Part 2: **green** 2026-11-29 (build-review/20261128-140410-029-part-2, full, 5 rounds; ~503 min of the wall time the Mac was asleep). Ruling: the dock test helper's ask options were plain strings; fixed to `{ label }` objects (test wrong). Open: the landing on open waits for the stats fetch (`turns`), so the view may paint at the bottom first and then jump; a row whose first element is a tool card is located by the card; a Continue landing with no answer after the break stays pending (harmless). Chat switch remounts the view (`key={chat.id}` in app/chat/[id]/page.tsx), so the landing runs per chat.
+- after_plan: build + install ok 2026-11-29 (plans 028 + 029).

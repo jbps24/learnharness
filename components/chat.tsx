@@ -56,6 +56,7 @@ import {
 	firstSourceTextParts,
 	cliContextWindowOf,
 	messageAnchorId,
+	messageIdFromHash,
 	drawStatusNeeded,
 	drawnPartFilter,
 	drawnStartForTarget,
@@ -87,7 +88,7 @@ import { pendingPluginQuestionOf, pluginQuestionCallsOf } from "@/src/core";
 import { pluginQuestionOccurrenceKey, type PluginQuestionSnapshot } from "@/src/core";
 import type { PluginQuestionDraft } from "./session-core";
 import { SessionFind } from "@/components/session-find";
-import { SessionMessageNavigation } from "@/components/session-navigation";
+import { SessionMessageNavigation, scrollSessionTarget } from "@/components/session-navigation";
 import { EarlierHistoryDivider } from "@/components/earlier-history-divider";
 import { SelectionToolbar } from "@/components/selection-toolbar";
 import { createCiteAction, type CitationEditTarget } from "@/components/citation-actions";
@@ -110,7 +111,7 @@ import { usePluginShortcutPage } from "@/components/plugin-shortcuts";
 import { createPluginSessionActionContext, type PluginSessionViewInput } from "@/src/core";
 import type { SessionInputViewReader, SessionViewTargets, NativeQuestionViewState, ViewReaderRef } from "./session-view-readers";
 import type { JobRecord, Phase3, QuestionAnswerData, QuestionFormDraft, TurnUsage, SessionPricing } from "@/src/core";
-import { isSubagentSteer, newestLearnerTurnFrom } from "./transcript-rows";
+import { isSubagentSteer, newestAnswerStartId, newestLearnerTurnFrom } from "./transcript-rows";
 import { PhaseChip, PhaseDivider } from "@/components/phase-divider";
 import {
 	CompactionCutDivider,
@@ -180,6 +181,8 @@ const GRADIENT_H = 96;
 // vs EXPAND_DIST absorbs trackpad drift.
 const COLLAPSE_DIST = 96;
 const EXPAND_DIST = 16;
+/** Plan 029: the gap between the scroller's top and an answer's first row at rest. */
+const READING_TOP_GAP = 16;
 
 /**
  * Server-sync channel for artifact renderers: the CENTRAL jobs poll in Chat
@@ -261,7 +264,7 @@ export async function postBreakInput(_opts: {
 	setError: (error: string | undefined) => void;
 	reconcile: () => Promise<unknown> | void;
 	fetchFn?: typeof fetch;
-}): Promise<void> {
+}): Promise<boolean> {
 	const { chatId, input, setPosting, setError, reconcile, fetchFn = fetch } = _opts;
 	setPosting(true);
 	setError(undefined);
@@ -276,8 +279,10 @@ export async function postBreakInput(_opts: {
 			setError(typeof body?.error === "string" && body.error ? body.error : "Couldn't reach the app. Try again.");
 		}
 		await reconcile();
+		return res.ok;
 	} catch {
 		setError("Couldn't reach the app. Try again.");
+		return false;
 	} finally {
 		setPosting(false);
 	}
@@ -1352,7 +1357,7 @@ export function Chat({
 	const syncFromServer = useCallback(async () => {
 		const record = await readRecord().catch(() => undefined);
 		if (!record) return;
-		if (Array.isArray(record.turns)) setTurns(record.turns);
+		if (Array.isArray(record.turns)) { setTurns(record.turns); setTurnsLoaded(true); }
 		setPricing(record.pricing);
 		// The continuation seam (contracts.ts protocol §4): a job result
 		// landing in the record leaves the agent owing a continuation — the
@@ -1480,6 +1485,7 @@ export function Chat({
 	// server-side), and kept fresh by syncFromServer whenever it already
 	// fetches the record. No turns yet → the bar renders "—" everywhere.
 	const [turns, setTurns] = useState<TurnUsage[]>([]);
+	const [turnsLoaded, setTurnsLoaded] = useState(false);
 	const [pricing, setPricing] = useState<SessionPricing | undefined>();
 	// The per-chat model control state (model-picker writes via PUT; the
 	// record is the source of truth, lifted here so the stats bar re-renders).
@@ -1498,7 +1504,7 @@ export function Chat({
 		try {
 			const stats = await readStats(request.signal);
 			if (!stats || request.signal.aborted) return;
-			if (Array.isArray(stats.turns)) setTurns(stats.turns);
+			if (Array.isArray(stats.turns)) { setTurns(stats.turns); setTurnsLoaded(true); }
 			setPricing(stats.pricing);
 		} catch {
 			// transient blip: stats stay on the last known figures
@@ -1510,6 +1516,84 @@ export function Chat({
 		void syncTurns();
 		return () => statsRequest.current?.abort();
 	}, [syncTurns]);
+
+	// ── Reading position (plan 029 part 2) ──
+	// A new teacher answer is read from its start: while a turn streams the
+	// view follows only until the answer's first row reaches the top (then
+	// stopScroll — the rest keeps writing below), and opening a lesson or
+	// pressing Continue lands on the newest answer's first row.
+	const readingLive = useRef({ native: nativeMessages, turns });
+	readingLive.current = { native: nativeMessages, turns };
+	const turnRunning = localStream || turnInFlight;
+	// The answer's first row: its earliest element (a text anchor or a tool card).
+	const answerRowOf = (messageId: string): HTMLElement | null =>
+		sessionFindScopeRef.current?.querySelector<HTMLElement>(`[id=${JSON.stringify(messageAnchorId(messageId))}], [data-find-part^=${JSON.stringify(`${messageId}:`)}]`) ?? null;
+	const landOnAnswerStart = (messageId: string): boolean => {
+		const scope = sessionFindScopeRef.current;
+		const context = scrollContextRef.current;
+		const row = answerRowOf(messageId);
+		if (!scope || !context?.scrollRef.current || !row) return false;
+		scrollSessionTarget(row, scope, context);
+		window.dispatchEvent(new CustomEvent("lh:reading-position-rest"));
+		return true;
+	};
+	// The armed stop of the running turn: the assistant ids drawn when it began,
+	// then the id of its first new assistant message. Null = nothing to stop.
+	const turnStop = useRef<{ known: Set<string>; rowId: string | null } | null>(null);
+	const turnStopFrame = useRef<number | null>(null);
+	useEffect(() => {
+		if (!turnRunning) { turnStop.current = null; return; }
+		if (!scrollContextRef.current?.isAtBottom) return; // not following: nothing moves
+		const known = new Set(readingLive.current.native.filter((m) => m.role === "assistant").map((m) => m.id));
+		turnStop.current = { known, rowId: null };
+		return () => { turnStop.current = null; };
+	}, [turnRunning]);
+	useEffect(() => {
+		const stop = turnStop.current;
+		if (!stop) return;
+		stop.rowId ??= nativeMessages.find((m) => m.role === "assistant" && !stop.known.has(m.id))?.id ?? null;
+		if (!stop.rowId || turnStopFrame.current !== null) return;
+		const tick = () => {
+			turnStopFrame.current = null;
+			const armed = turnStop.current;
+			const context = scrollContextRef.current;
+			const scroller = context?.scrollRef.current;
+			if (!armed?.rowId || !context || !scroller) return;
+			if (!context.isAtBottom) { turnStop.current = null; return; } // the learner's position wins
+			const row = answerRowOf(armed.rowId);
+			if (row && row.getBoundingClientRect().top - scroller.getBoundingClientRect().top <= READING_TOP_GAP) {
+				turnStop.current = null;
+				context.stopScroll();
+				window.dispatchEvent(new CustomEvent("lh:reading-position-rest"));
+				return;
+			}
+			turnStopFrame.current = requestAnimationFrame(tick);
+		};
+		turnStopFrame.current = requestAnimationFrame(tick);
+	}, [nativeMessages, turnRunning]);
+	useEffect(() => () => { if (turnStopFrame.current !== null) cancelAnimationFrame(turnStopFrame.current); }, []);
+	// Opening the lesson: once the record and the turns are in, land on the
+	// newest answer's first row (a hash target or a running turn win).
+	const openLanded = useRef(false);
+	useEffect(() => {
+		if (openLanded.current || !turnsLoaded) return;
+		openLanded.current = true;
+		if (turnRunning || messageIdFromHash(window.location.hash)) return;
+		const id = newestAnswerStartId(readingLive.current.native, readingLive.current.turns);
+		if (id) landOnAnswerStart(id);
+	}, [turnsLoaded]);
+	// Continue lesson: the same landing once the record carries an answer written
+	// after the break; a turn that starts instead falls under the stop rule.
+	const continueLanding = useRef(false);
+	useEffect(() => {
+		if (!continueLanding.current) return;
+		if (turnRunning) { continueLanding.current = false; return; }
+		const id = newestAnswerStartId(nativeMessages, turns);
+		const at = id ? nativeMessages.findIndex((m) => m.id === id) : -1;
+		if (at <= nativeMessages.findLastIndex((m) => m.role === "custom" && m.customType === "break-taken")) return;
+		continueLanding.current = false;
+		landOnAnswerStart(id!);
+	}, [nativeMessages, turns, turnRunning]);
 	// After the learner's own turn ends the log has a fresh entry — and the
 	// Post-turn settle (the SLIMMED watch — push-architecture S3,
 	// 2026-10-02): our own stream just ended. Two instant LOCAL actions
@@ -2586,7 +2670,13 @@ export function Chat({
 						busy={breakPosting}
 						error={breakError}
 						prep={breakPrep}
-						onContinue={() => { void answerBreak("continue", newestBreak.toolCallId); }}
+						onContinue={() => {
+							void answerBreak("continue", newestBreak.toolCallId).then(async (ok) => {
+								if (!ok) return;
+								continueLanding.current = true;
+								await syncTurns();
+							});
+						}}
 					/>
 				)}
 				<AbortTurnDialog mode={abortAsk} onClose={closeAbortAsk} onConfirm={confirmAbort} busy={busy} />
@@ -2877,6 +2967,7 @@ export function DockOverlay({
 	// frame too late. Assigned per render like the other refs below.
 	const atBottomRef = useRef(isAtBottom);
 	atBottomRef.current = isAtBottom;
+	const restingRef = useRef(false); // plan 029: the view rests on an answer's start
 	// Teach-phase mount (session reload with a pending check): the dock starts
 	// as the collapsed invitation too — the check must not pop open on reload.
 	const [expanded, setExpanded] = useState(!requiresReveal);
@@ -2920,7 +3011,7 @@ export function DockOverlay({
 		} else if (pendingId) {
 			// Probe arrival (flicker round): open iff following at the bottom.
 			// Painted in THIS render — no stale-open frame, no after-paint flip.
-			setExpanded(probeArrivalExpanded(atBottomRef.current));
+			setExpanded(probeArrivalExpanded(atBottomRef.current && !restingRef.current));
 		}
 	}
 
@@ -2934,7 +3025,7 @@ export function DockOverlay({
 	// starts in its initial state — no scroll, no morph.
 	useEffect(() => {
 		if (!pendingId || pendingId === initialPendingRef.current) return;
-		if (!requiresReveal && atBottomRef.current) void suppressFoldDuringReveal();
+		if (!requiresReveal && atBottomRef.current && !restingRef.current) void suppressFoldDuringReveal();
 		// fire only when a NEW question lands
 	}, [pendingId]);
 
@@ -3117,7 +3208,12 @@ export function DockOverlay({
 		let prevH = content.getBoundingClientRect().height;
 		const ro = new ResizeObserver(() => {
 			const h = content.getBoundingClientRect().height;
-			if (h > prevH + 0.5) growthAtRef.current = Date.now();
+			if (h > prevH + 0.5) {
+				growthAtRef.current = Date.now();
+				// Plan 029: resting above the bottom after a stop, growth below
+				// emits no scroll event; fold the dock here once it is far enough.
+				if (pendingRef.current && restingRef.current && !expandIntentRef.current && el.scrollHeight - el.clientHeight - el.scrollTop > COLLAPSE_DIST) setExpanded(false);
+			}
 			prevH = Math.max(prevH, h);
 		});
 		ro.observe(content);
@@ -3151,15 +3247,21 @@ export function DockOverlay({
 	// same kind of motion".)
 	const expandIntentRef = useRef(false);
 	const intentTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const intentTokenRef = useRef(0);
+	const clearExpandIntent = () => {
+		intentTokenRef.current++;
+		clearTimeout(intentTimerRef.current);
+		expandIntentRef.current = false;
+	};
 	const suppressFoldDuringReveal = () => {
+		const token = ++intentTokenRef.current;
 		expandIntentRef.current = true;
 		clearTimeout(intentTimerRef.current);
 		intentTimerRef.current = setTimeout(() => {
-			expandIntentRef.current = false;
+			if (intentTokenRef.current === token) expandIntentRef.current = false;
 		}, 2000);
 		return Promise.resolve(scrollToBottom()).finally(() => {
-			clearTimeout(intentTimerRef.current);
-			expandIntentRef.current = false;
+			if (intentTokenRef.current === token) clearExpandIntent();
 		});
 	};
 	const expandAndReveal = () => {
@@ -3205,6 +3307,7 @@ export function DockOverlay({
 		const el = scrollRef.current;
 		if (!el) return;
 		const onScroll = () => {
+			if (el.scrollHeight - el.clientHeight - el.scrollTop < EXPAND_DIST) restingRef.current = false;
 			if (!pendingRef.current) return;
 			// Resize mute (owner, resize round): a geometry change re-clamps
 			// scrollTop and the browser emits the clamp as a scroll event —
@@ -3212,15 +3315,17 @@ export function DockOverlay({
 			// flicker. Real scrolling resumes after the brief mute window.
 			if (Date.now() - geometryAtRef.current < 400) return;
 			// Growth mute (owner round, 2026-10-05): the transcript growing
-			// under a live turn is not the learner leaving.
-			if (Date.now() - growthAtRef.current < 400) return;
+			// under a live turn is not the learner leaving. Plan 029: only while
+			// the view follows; resting above the bottom after a stop, the
+			// growth below must not keep the dock open.
+			if (expandedRef.current && atBottomRef.current && !restingRef.current && Date.now() - growthAtRef.current < 400) return;
 			const d = el.scrollHeight - el.clientHeight - el.scrollTop;
 			if (expandedRef.current) {
 				// INTENT-GATED FOLD (owner ruling, 2026-10-05): distance alone
 				// folded on stick-to-bottom's catch-up transients; a real fold
 				// needs the distance AND stick-to-bottom agreeing the learner
 				// left the bottom.
-				if (d > COLLAPSE_DIST && !expandIntentRef.current && !atBottomRef.current) setExpanded(false);
+				if (d > COLLAPSE_DIST && !expandIntentRef.current && (!atBottomRef.current || restingRef.current)) setExpanded(false);
 			} else if (d < EXPAND_DIST) {
 				// Teach checks stay collapsed until the learner opens them (W5): the
 				// at-bottom auto-expand would pop the form over the teaching.
@@ -3232,6 +3337,21 @@ export function DockOverlay({
 		el.addEventListener("scroll", onScroll, { passive: true });
 		return () => el.removeEventListener("scroll", onScroll);
 	}, [scrollRef, scrollToBottom]);
+
+	// Plan 029: the view came to rest on an answer's first row (a stop or a
+	// landing). Resting above the bottom, the question dock is the folded bar;
+	// the scroll handler above opens it once the learner reaches the bottom.
+	useEffect(() => {
+		const onRest = () => {
+			const el = scrollRef.current;
+			restingRef.current = true;
+			clearExpandIntent();
+			if (!el || !pendingRef.current) return;
+			if (el.scrollHeight - el.clientHeight - el.scrollTop > COLLAPSE_DIST) setExpanded(false);
+		};
+		window.addEventListener("lh:reading-position-rest", onRest);
+		return () => window.removeEventListener("lh:reading-position-rest", onRest);
+	}, [scrollRef]);
 
 	// The settled block height (gradient excluded), offered to the spacer.
 	// Only ever called with NATURAL heights — never the animated mid-morph
