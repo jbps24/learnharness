@@ -37,4 +37,5 @@ Tests: new `tests/reading-position-first-paint.test.tsx` (with `initialAnswerSta
 
 ## Status per part
 
-- Part 1: not run.
+- Part 1: **green** 2026-11-29 (build-review/20261128-235221-030-part-1, light, 1 round). Ruling: a not-drawn landing row falls back to an instant scroll to the bottom at mount (code fixed); the test's ResizeObserver mock was fixed (test wrong). Open: the hash check reads `window.location.hash` in a lazy state initializer (server render: no hash); it only feeds the `initial` prop, not the markup.
+- after_plan: build + install ok 2026-11-29.

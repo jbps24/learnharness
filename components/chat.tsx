@@ -337,6 +337,7 @@ export function Chat({
 	initiallyCompacting = false,
 	initiallyCompactingUnit,
 	initialConfigured = false,
+	initialAnswerStartId,
 	kind = "teach",
 }: {
 	chatId: string;
@@ -364,6 +365,8 @@ export function Chat({
 	 *  it (BYOK, owner 2026-09-22). The server gate stays the truth; this
 	 *  only decides whether the pill rides the composer. */
 	initialConfigured?: boolean;
+	/** Plan 030: newest answer's first row id, computed server-side from the record. */
+	initialAnswerStartId?: string;
 }) {
 	// Reattach plumbing (background-turn runner wave): the hook holds the
 	// settled terminal's callback — a stable ref assigned below, once
@@ -1575,6 +1578,17 @@ export function Chat({
 	// Opening the lesson: once the record and the turns are in, land on the
 	// newest answer's first row (a hash target or a running turn win).
 	const openLanded = useRef(false);
+	// Plan 030: the landing point comes with the page, so the first paint
+	// already shows it (no bottom-then-jump). A hash target or a turn running
+	// at mount keeps today's path.
+	const [landsAtMount] = useState(
+		() => !!initialAnswerStartId && !initiallyInFlight && !(typeof window !== "undefined" && messageIdFromHash(window.location.hash)),
+	);
+	useIsoLayoutEffect(() => {
+		if (!landsAtMount || !initialAnswerStartId) return;
+		if (landOnAnswerStart(initialAnswerStartId)) openLanded.current = true;
+		else scrollContextRef.current?.scrollToBottom("instant");
+	}, []);
 	useEffect(() => {
 		if (openLanded.current || !turnsLoaded) return;
 		openLanded.current = true;
@@ -2103,7 +2117,7 @@ export function Chat({
 				</TopBar>
 
 				<div ref={sessionFindScopeRef} className="relative flex min-h-0 flex-1">
-				<Conversation className="h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
+				<Conversation className="h-full min-w-0 flex-1" initial={landsAtMount ? false : "instant"} contextRef={scrollContextRef}>
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
 					<ConversationContent className="min-h-full gap-0 p-0">
