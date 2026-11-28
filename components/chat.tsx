@@ -1599,6 +1599,16 @@ export function Chat({
 	// (duplicate message ids). So: a settle during a busy turn defers the
 	// sync; the next idle fetch adopts the finished record.
 	const [jobs, setJobs] = useState<JobRecord[]>([]);
+	const takenBreakId = newestBreak?.state === "taken" ? newestBreak.toolCallId : undefined;
+	const [breakPrepState, setBreakPrepState] = useState<
+		{ toolCallId: string; status: "preparing" | "ready" | "failed" } | undefined
+	>(undefined);
+	const breakPrep =
+		takenBreakId && breakPrepState?.toolCallId === takenBreakId ? breakPrepState.status : undefined;
+	const takenBreakIdRef = useRef(takenBreakId);
+	takenBreakIdRef.current = takenBreakId;
+	const prevTakenBreakIdRef = useRef(takenBreakId);
+	const breakPrepSeqRef = useRef(0);
 	const localStreamRef = useRef(false);
 	localStreamRef.current = localStream;
 	const jobStatusRef = useRef<Map<string, string>>(new Map());
@@ -1617,11 +1627,24 @@ export function Chat({
 	const fetchDebounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const fetchJobsRef = useRef<() => void>(() => {});
 	const fetchJobs = useCallback(async () => {
+		const targetBreakId = takenBreakIdRef.current;
+		const reqSeq = ++breakPrepSeqRef.current;
 		try {
 			const res = await fetch(`/api/jobs?chatId=${encodeURIComponent(chatId)}`);
 			if (!res.ok) return;
-			const data = (await res.json()) as { jobs?: JobRecord[]; turnInFlight?: boolean };
+			const data = (await res.json()) as {
+				jobs?: JobRecord[];
+				turnInFlight?: boolean;
+				breakPrep?: "preparing" | "ready" | "failed";
+			};
 			const list = data.jobs ?? [];
+			if (reqSeq === breakPrepSeqRef.current) {
+				setBreakPrepState(
+					targetBreakId && takenBreakIdRef.current === targetBreakId && data.breakPrep
+						? { toolCallId: targetBreakId, status: data.breakPrep }
+						: undefined,
+				);
+			}
 			for (const j of list) {
 				const prev = jobStatusRef.current.get(j.id);
 				if (prev === "running" && j.status !== "running") {
@@ -1667,16 +1690,39 @@ export function Chat({
 	// are unique per chat, and a newly-seen running job may still nudge).
 	useEffect(() => {
 		firstFetchRef.current = jobStatusRef.current.size === 0;
+		prevTakenBreakIdRef.current = takenBreakIdRef.current;
+		breakPrepSeqRef.current++;
+		setBreakPrepState(undefined);
 		void fetchJobs();
 	}, [fetchJobs]); // identity changes exactly on chatId
-	useServerEvent("jobs-changed", (p) => {
-		if (p.chatId != null && p.chatId !== chatId) return; // ours or unattributed
+	// Plan 028: fetch breakPrep once when the newest break transitions to taken,
+	// and clear it while no break is taken so an earlier break never leaks into the next.
+	useEffect(() => {
+		if (prevTakenBreakIdRef.current === takenBreakId) return;
+		prevTakenBreakIdRef.current = takenBreakId;
+		breakPrepSeqRef.current++;
+		setBreakPrepState(undefined);
+		if (takenBreakId) void fetchJobs();
+	}, [takenBreakId, fetchJobs]);
+	const scheduleJobsFetch = () => {
 		if (fetchDebounceRef.current) clearTimeout(fetchDebounceRef.current);
 		fetchDebounceRef.current = setTimeout(() => {
 			fetchDebounceRef.current = undefined;
 			fetchJobsRef.current();
 		}, 250);
+	};
+	useServerEvent("jobs-changed", (p) => {
+		if (p.chatId != null && p.chatId !== chatId) return; // ours or unattributed
+		scheduleJobsFetch();
 	});
+	// Plan 028: while a break is taken the server's breakPrep (on the same
+	// jobs GET) follows the turn, compaction and record events of this chat.
+	const breakTakenRef = useRef(false);
+	breakTakenRef.current = newestBreak?.state === "taken";
+	const refetchBreakPrep = (eventChatId: string | undefined) => {
+		if (eventChatId !== chatId || !breakTakenRef.current) return;
+		scheduleJobsFetch();
+	};
 	// Reconnect catch-up: events missed while the channel was down.
 	useServerResync(() => fetchJobsRef.current());
 	useEffect(
@@ -1705,12 +1751,14 @@ export function Chat({
 		// synchronous request flow; a GET /stream inside that sub-ms window
 		// gets a settled response — unwinnable by a network round-trip,
 		// self-healing via the eventual turn-settled. Do not engineer around.
+		refetchBreakPrep(p.chatId);
 		if (p.chatId !== chatId) return;
 		if (localStreamRef.current) return; // our OWN turn — the 409-race guard
 		if (turnInFlightRef.current) return; // already attached
 		attachToRunningTurn();
 	});
 	useServerEvent("turn-settled", (p) => {
+		refetchBreakPrep(p.chatId);
 		if (p.chatId !== chatId) return;
 		if (localStreamRef.current) {
 			// Our own [DONE] path owns the BUSY settle — but not a no-op (fix B,
@@ -1744,6 +1792,7 @@ export function Chat({
 		// (the next turn's server-side ensureCompacted awaits it anyway —
 		// this only keeps the affordance honest). On finish, record-changed
 		// (emitted by the compaction write itself) carries the marker in.
+		refetchBreakPrep(p.chatId);
 		if (p.chatId !== chatId) return;
 		setCompacting(p.running);
 		setCompactingUnit(p.running ? p.unit : undefined);
@@ -1755,6 +1804,7 @@ export function Chat({
 		// here too is harmless (the adoption law swaps local ids for the
 		// server's). Busy states ignore it: a running turn owns the view,
 		// and the write is 409-guarded against exactly that anyway.
+		refetchBreakPrep(p.chatId);
 		if (p.chatId !== chatId) return;
 		if (localStreamRef.current || turnInFlightRef.current) return;
 		void syncFromServer();
@@ -2535,6 +2585,7 @@ export function Chat({
 						lengthMinutes={newestBreak.lengthMinutes}
 						busy={breakPosting}
 						error={breakError}
+						prep={breakPrep}
 						onContinue={() => { void answerBreak("continue", newestBreak.toolCallId); }}
 					/>
 				)}

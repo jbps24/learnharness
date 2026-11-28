@@ -62,5 +62,6 @@ Tests: new `tests/break-screen-prep.test.tsx` (each status renders its text verb
 
 ## Status per part
 
-- Part 1: not run.
-- Part 2: not run.
+- Part 1: **green** 2026-11-28 (build-review/20261128-123958-028-part-1, full, 5 rounds). wakePending also treats a queue held by a dismissal or question recovery as held (the pump holds its wake there too); a waking entry counts even when an open question holds the rest.
+- Part 2: **green** 2026-11-28 (build-review/20261128-135237-028-part-2, light; fix rounds 20261128-132233 stale breakPrep across breaks, 133220 side-chats fake, 134016 MouseEvent in the test). breakPrep is fetched when a break becomes taken and cleared outside a taken break. The spinner's label is "Preparing". One unrelated 120 s timeout in tests/antigravity-resume.test.ts in one verify run (passes alone and in a full run).
+- after_plan: build ok 2026-11-28; install not done: LearnHarness was running.

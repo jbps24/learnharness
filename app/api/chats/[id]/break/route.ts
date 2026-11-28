@@ -12,7 +12,7 @@
  * Guards: 404 unknown chat, 409 while a turn runs (not for Continue), 400
  * unless the latest suggestion is pending (taken, for Continue) with that toolCallId.
  */
-import { assertPluginQuestionInputAllowed, breakState, breakTimings, ChatInputError, emit, isOneMoreQuestionOffer, newBreakEndedMessage, newBreakSkippedMessage } from "@/src/core";
+import { assertPluginQuestionInputAllowed, breakState, breakTimings, ChatInputError, emit, isOneMoreQuestionOffer, newBreakEndedMessage, newBreakSkippedMessage, returnTurnWritten } from "@/src/core";
 import { effectiveSettings, getChat, handleChatInput, isTurnRunning, stores } from "@/src/server";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -47,9 +47,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 		if (!latest || latest.outcome !== "taken" || latest.toolCallId !== input.toolCallId || latest.takenAt === undefined) {
 			return Response.json({ error: "No break is running." }, { status: 400 });
 		}
-		const takenIdx = chat.messages.findIndex((m) => m.role === "custom" && m.customType === "break-taken" && (m.details as { toolCallId?: unknown } | null)?.toolCallId === input.toolCallId);
-		const replied = chat.messages.slice(takenIdx + 1).some((m) => m.role === "assistant" && m.stopReason !== "error" && m.stopReason !== "aborted");
-		if (replied || isTurnRunning(id)) {
+		if (returnTurnWritten(chat.messages, input.toolCallId) || isTurnRunning(id)) {
 			stores.chatStore.saveMessages(id, [...chat.messages, newBreakEndedMessage(input.toolCallId, now - latest.takenAt, "", now)]);
 			emit("record-changed", { chatId: id });
 			return Response.json({ ok: true });

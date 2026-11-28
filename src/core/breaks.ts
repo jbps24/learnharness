@@ -386,3 +386,24 @@ export function breakCountdown(
 export function learningMinutes(clock: LearningClock): number {
 	return clock.awayMs !== null ? 0 : Math.floor(clock.learningMs / MINUTE_MS);
 }
+
+export type BreakPrepStatus = "preparing" | "ready" | "failed";
+
+export interface BreakPrepFacts {
+	turnRunning: boolean;
+	compactionRunning: boolean;
+	jobsRunning: boolean;
+	wakePending: boolean;
+}
+
+/** A teacher reply (not an error or abort) was written after that break's `break-taken` marker. */
+export function returnTurnWritten(messages: readonly LhMessage[], toolCallId: string): boolean {
+	const takenIdx = messages.findIndex((m) => m.role === "custom" && m.customType === "break-taken" && (m.details as { toolCallId?: unknown } | null)?.toolCallId === toolCallId);
+	if (takenIdx === -1) return false;
+	return messages.slice(takenIdx + 1).some((m) => m.role === "assistant" && m.stopReason !== "error" && m.stopReason !== "aborted");
+}
+
+export function breakPrepStatus(messages: readonly LhMessage[], toolCallId: string, facts: BreakPrepFacts): BreakPrepStatus {
+	if (facts.turnRunning || facts.compactionRunning || facts.jobsRunning || facts.wakePending) return "preparing";
+	return returnTurnWritten(messages, toolCallId) ? "ready" : "failed";
+}
