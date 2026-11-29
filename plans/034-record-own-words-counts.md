@@ -51,4 +51,5 @@ Tests: a new `tests/record-own-words.test.ts`, using new helpers only.
 
 ## Status per part
 
-- Part 1: not run.
+- Part 1: **green** 2026-11-29 (build-review/20261129-185303-034-part-1, light, 1 round). Rulings: two plan 022 tests in `tests/lesson-record-condense.test.ts` expected quoted own-words entries and own-words gaps (test wrong, updated to `1 own words` / the graded gap). Checked on the real record: replayed lesson record 56.6 KB → 23.9 KB (`## Plan` 37 → 4.2 KB); idempotent. Open: a condensed line mixing a plain `N own words` with quoted items sums both.
+- after_plan: build + install ok 2026-11-29.

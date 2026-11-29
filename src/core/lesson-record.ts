@@ -258,6 +258,67 @@ const QUESTION_LINE = /^ {4}· ([^ ]+) — "(.*)" — (.*)$/;
 const PLAN_STRUCTURAL_PREFIXES = ["- [", "- (", "Unit ", "Requires:", "## "];
 const EXPLAIN_RESULT_OPEN = 'own words, ungraded: "';
 
+const OWN_WORDS_PREFIX = "own words, ungraded:";
+const OWN_WORDS_CATEGORY = "own words";
+const COUNTS_LINE = /^( {4}· \d+ asked: )(.*)$/;
+const OWN_WORDS_GAP_LINE = /^ {4}· newest gap: [^ ]+ — ".*" — own words, ungraded:/;
+
+/** Split a condensed counts list into its items; null when a quoted own-words item is unclosed. */
+function splitCountItems(rest: string): string[] | null {
+	const items: string[] = [];
+	let pos = 0;
+	const boundary = /, (?=\d+ )/g;
+	while (pos < rest.length) {
+		const open = new RegExp(`^\\d+ ${OWN_WORDS_PREFIX} "`).exec(rest.slice(pos));
+		let end = -1;
+		if (open) {
+			const from = pos + open[0].length;
+			for (let q = rest.indexOf('"', from); q !== -1; q = rest.indexOf('"', q + 1)) {
+				if (q === rest.length - 1) {
+					end = rest.length;
+					break;
+				}
+				if (rest.startsWith(", ", q + 1) && /^\d+ /.test(rest.slice(q + 3))) {
+					end = q + 1;
+					break;
+				}
+			}
+			if (end === -1) return null;
+		} else {
+			boundary.lastIndex = pos;
+			const b = boundary.exec(rest);
+			end = b ? b.index : rest.length;
+		}
+		items.push(rest.slice(pos, end));
+		pos = end >= rest.length ? end : end + 2;
+	}
+	return items;
+}
+
+/** Fold own-words items of an already-condensed counts line into one "N own words" entry. */
+function normalizeCountsLine(line: string): string {
+	const m = COUNTS_LINE.exec(line);
+	if (!m || !m[2]!.includes(OWN_WORDS_PREFIX)) return line;
+	const items = splitCountItems(m[2]!);
+	if (!items) return line;
+	let total = 0;
+	let firstAt = -1;
+	const kept: string[] = [];
+	for (const item of items) {
+		const own = new RegExp(`^(\\d+) ${OWN_WORDS_CATEGORY}(?:, ungraded: ".*")?$`).exec(item);
+		if (own) {
+			total += Number(own[1]);
+			if (firstAt === -1) {
+				firstAt = kept.length;
+				kept.push("");
+			}
+		} else kept.push(item);
+	}
+	if (firstAt === -1) return line;
+	kept[firstAt] = `${total} ${OWN_WORDS_CATEGORY}`;
+	return `${m[1]}${kept.join(", ")}`;
+}
+
 /**
  * Condense the per-question lines under each plan node into a counts line and
  * the newest question not answered right. Only the "## Plan" section changes;
@@ -269,11 +330,14 @@ export function condenseLessonRecordPlan(text: string): string {
 	let asked: { type: string; text: string; result: string }[] = [];
 	const flush = () => {
 		if (asked.length === 0) return;
-		const items = asked.map((q) => ({ ...q, category: q.result.replace(/ \(.*\)$/, "") }));
+		const items = asked.map((q) => ({
+			...q,
+			category: q.result.startsWith(OWN_WORDS_PREFIX) ? OWN_WORDS_CATEGORY : q.result.replace(/ \(.*\)$/, ""),
+		}));
 		const counts = new Map<string, number>();
 		for (const q of items) counts.set(q.category, (counts.get(q.category) ?? 0) + 1);
 		out.push(`    · ${items.length} asked: ${[...counts].map(([category, n]) => `${n} ${category}`).join(", ")}`);
-		const gap = items.findLast((q) => q.category !== "right");
+		const gap = items.findLast((q) => q.category !== "right" && q.category !== OWN_WORDS_CATEGORY);
 		if (gap) out.push(`    · newest gap: ${gap.type} — "${gap.text}" — ${gap.result}`);
 		asked = [];
 	};
@@ -305,6 +369,11 @@ export function condenseLessonRecordPlan(text: string): string {
 			if (isUnclosedExplain) continue;
 		}
 		flush();
+		if (inPlan) {
+			if (OWN_WORDS_GAP_LINE.test(line)) continue;
+			out.push(normalizeCountsLine(line));
+			continue;
+		}
 		out.push(line);
 	}
 	flush();
