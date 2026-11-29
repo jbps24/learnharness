@@ -181,14 +181,19 @@ export function createAntigravityStream(run: RunAntigravity = (binary, args, opt
 					});
 					child!.stdin.end(JSON.stringify({ event: "user", message: { content: prompt } }) + "\n");
 				});
-				const unusable = (e: Record<string, unknown>) => e.structured_output == null || inventedTurns(e.response);
+				const envelopeText = (e: Record<string, unknown>) => {
+					const so = e.structured_output;
+					return so && typeof so === "object" && typeof (so as { text?: unknown }).text === "string" ? (so as { text: string }).text : undefined;
+				};
+				const unusable = (e: Record<string, unknown>) => e.structured_output == null || inventedTurns(e.response) || inventedTurns(envelopeText(e));
 				let final = await attempt(argsFor(model.id, effort, first.images, resumeFrom?.conversationId), first.prompt);
 				const firstRun = final;
-				// A run is unusable for two reasons: Gemini sometimes writes its answer
+				// A run is unusable for three reasons: Gemini sometimes writes its answer
 				// as prose and never calls agy's finish tool (worst when the prose runs
 				// into the print timeout; agy still reports SUCCESS, just without
 				// structured output), or its prose invents transcript turns ("[user]",
-				// "[tool result ...]"). One retry goes to the fallback model, Claude
+				// "[tool result ..."), or a tool call or turn is written into the
+				// envelope's text ("[tool call explain] {...}"). One retry goes to the fallback model, Claude
 				// Sonnet 5.5, recorded as the message's model. It starts a new agy
 				// conversation with the full replay, so the chat's link is dropped first.
 				if (unusable(final.result)) {

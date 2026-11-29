@@ -49,4 +49,5 @@ Tests: a new `tests/antigravity-envelope-text.test.ts`, using new helpers only (
 
 ## Status per part
 
-- Part 1: not run.
+- Part 1: **green** 2026-11-29 (build-review/20261129-163004-031-part-1, light, 1 round).
+- after_plan: built, not installed (LearnHarness was running).
