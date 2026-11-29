@@ -49,4 +49,4 @@ Tests: a new `tests/reading-position-burst.test.tsx`, using new helpers only, wi
 ## Status per part
 
 - Part 1: **green** 2026-11-29 (build-review/20261129-164135-032-part-1, full, 1 round). The stop now lives in `useTurnStop` (`components/reading-position.ts`). Overshoot: a row above the scroller's top is landed back at 16 px; 0–16 px below the top is a plain stop. Open: the rest-at-bottom disarm is checked only after the turn ends; a stop whose row is never drawn keeps its per-frame check until the next turn or a learner scroll (cheap).
-- after_plan: built, not installed (LearnHarness was running).
+- after_plan: build + install ok 2026-11-29 (plans 031 + 032).
