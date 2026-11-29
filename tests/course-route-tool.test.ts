@@ -50,6 +50,7 @@ function makeHarness(courseMaterial: CourseMaterial | undefined) {
 			storedMaterial = material;
 			saveCount++;
 		},
+		setTeachingStyle: () => {},
 	};
 
 	const tools = createTeacherTools({

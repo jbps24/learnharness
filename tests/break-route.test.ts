@@ -112,28 +112,43 @@ describe("POST /api/chats/[id]/break", () => {
 		assert.deepEqual(await res.json(), { error: "No break offer is open." });
 	});
 
-	// plan 002 part 4: Take appends break-taken, emits record-changed, returns { ok: true }
-	it("appends break-taken with effective lengthMinutes and emits record-changed", async () => {
+	// plan 027 part 1: Take appends break-taken with effective lengthMinutes and starts the return turn
+	it("appends break-taken with effective lengthMinutes and starts return turn", async () => {
+		const { piModels } = await import("../src/agent/models.ts");
+		const { isTurnRunning } = await import("../src/server/turn-liveness.ts");
+		const faux = createFauxCore({ tokenSize: { min: 64, max: 64 } });
+		const baseModel = faux.getModel();
+		const providerId = "faux-break-take-len";
+		const modelId = "faux-teacher-model";
+		const streamFn: StreamFunction<Api, SimpleStreamOptions> = (_model, context, options) =>
+			faux.streamSimple(baseModel, context, options);
+		faux.setResponses([fauxAssistantMessage("Ready when you are.")]);
+		piModels().setProvider(
+			createProvider({
+				id: providerId,
+				name: "Faux Break Take",
+				auth: { apiKey: { name: "Faux key", resolve: async () => ({ auth: {}, source: "test" }) } },
+				models: [{ ...baseModel, id: modelId, provider: providerId }],
+				api: { stream: streamFn, streamSimple: streamFn },
+			}),
+		);
 		stores.settingsStore.writeSettings({ version: 1, breaks: { lengthMinutes: 12 } });
 		const chat = stores.chatStore.createChat("Take ok");
+		stores.chatStore.saveSettings(chat.id, { model: { provider: providerId, id: modelId } });
 		stores.chatStore.saveMessages(chat.id, pendingOfferMessages("call_take"));
-
-		const events: string[] = [];
-		const off = subscribe((e) => {
-			if (e.type === "record-changed") events.push(e.chatId);
-		});
 		try {
 			const res = await postBreak(chat.id, { input: { type: "take", toolCallId: "call_take" } });
 			assert.equal(res.status, 200);
 			assert.deepEqual(await res.json(), { ok: true });
-			assert.deepEqual(events, [chat.id]);
+			const deadline = Date.now() + 2000;
+			while (isTurnRunning(chat.id) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
 
 			const saved = stores.chatStore.getChat(chat.id)!;
 			const taken = saved.messages.filter((m): m is LhMarkerMessage => m.role === "custom" && m.customType === "break-taken");
 			assert.equal(taken.length, 1);
 			assert.deepEqual(taken[0]!.details, { toolCallId: "call_take", lengthMinutes: 12 });
 		} finally {
-			off();
+			piModels().deleteProvider(providerId);
 		}
 	});
 
@@ -162,32 +177,80 @@ describe("POST /api/chats/[id]/break", () => {
 
 	// plan 002 part 4: Take then Skip -> 400 (no longer pending)
 	it("returns 400 on Skip after Take", async () => {
+		const { piModels } = await import("../src/agent/models.ts");
+		const { isTurnRunning } = await import("../src/server/turn-liveness.ts");
+		const faux = createFauxCore({ tokenSize: { min: 64, max: 64 } });
+		const baseModel = faux.getModel();
+		const providerId = "faux-break-ts";
+		const modelId = "faux-teacher-model";
+		const streamFn: StreamFunction<Api, SimpleStreamOptions> = (_model, context, options) =>
+			faux.streamSimple(baseModel, context, options);
+		faux.setResponses([fauxAssistantMessage("Ready when you are.")]);
+		piModels().setProvider(
+			createProvider({
+				id: providerId,
+				name: "Faux Break TS",
+				auth: { apiKey: { name: "Faux key", resolve: async () => ({ auth: {}, source: "test" }) } },
+				models: [{ ...baseModel, id: modelId, provider: providerId }],
+				api: { stream: streamFn, streamSimple: streamFn },
+			}),
+		);
 		const chat = stores.chatStore.createChat("Take then Skip");
+		stores.chatStore.saveSettings(chat.id, { model: { provider: providerId, id: modelId } });
 		stores.chatStore.saveMessages(chat.id, pendingOfferMessages("call_ts"));
+		try {
+			const takeRes = await postBreak(chat.id, { input: { type: "take", toolCallId: "call_ts" } });
+			assert.equal(takeRes.status, 200);
+			const deadline = Date.now() + 2000;
+			while (isTurnRunning(chat.id) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
 
-		const takeRes = await postBreak(chat.id, { input: { type: "take", toolCallId: "call_ts" } });
-		assert.equal(takeRes.status, 200);
-
-		const skipRes = await postBreak(chat.id, { input: { type: "skip", toolCallId: "call_ts" } });
-		assert.equal(skipRes.status, 400);
-		assert.deepEqual(await skipRes.json(), { error: "No break offer is open." });
+			const skipRes = await postBreak(chat.id, { input: { type: "skip", toolCallId: "call_ts" } });
+			assert.equal(skipRes.status, 400);
+			assert.deepEqual(await skipRes.json(), { error: "No break offer is open." });
+		} finally {
+			piModels().deleteProvider(providerId);
+		}
 	});
 
 	// plan 002 part 4: Take twice -> the second gets 400 and the transcript holds one break-taken
 	it("returns 400 on second Take and keeps a single break-taken marker", async () => {
+		const { piModels } = await import("../src/agent/models.ts");
+		const { isTurnRunning } = await import("../src/server/turn-liveness.ts");
+		const faux = createFauxCore({ tokenSize: { min: 64, max: 64 } });
+		const baseModel = faux.getModel();
+		const providerId = "faux-break-twice";
+		const modelId = "faux-teacher-model";
+		const streamFn: StreamFunction<Api, SimpleStreamOptions> = (_model, context, options) =>
+			faux.streamSimple(baseModel, context, options);
+		faux.setResponses([fauxAssistantMessage("Ready when you are.")]);
+		piModels().setProvider(
+			createProvider({
+				id: providerId,
+				name: "Faux Break Twice",
+				auth: { apiKey: { name: "Faux key", resolve: async () => ({ auth: {}, source: "test" }) } },
+				models: [{ ...baseModel, id: modelId, provider: providerId }],
+				api: { stream: streamFn, streamSimple: streamFn },
+			}),
+		);
 		const chat = stores.chatStore.createChat("Take twice");
+		stores.chatStore.saveSettings(chat.id, { model: { provider: providerId, id: modelId } });
 		stores.chatStore.saveMessages(chat.id, pendingOfferMessages("call_twice"));
+		try {
+			const first = await postBreak(chat.id, { input: { type: "take", toolCallId: "call_twice" } });
+			assert.equal(first.status, 200);
+			const deadline = Date.now() + 2000;
+			while (isTurnRunning(chat.id) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
 
-		const first = await postBreak(chat.id, { input: { type: "take", toolCallId: "call_twice" } });
-		assert.equal(first.status, 200);
+			const second = await postBreak(chat.id, { input: { type: "take", toolCallId: "call_twice" } });
+			assert.equal(second.status, 400);
+			assert.deepEqual(await second.json(), { error: "No break offer is open." });
 
-		const second = await postBreak(chat.id, { input: { type: "take", toolCallId: "call_twice" } });
-		assert.equal(second.status, 400);
-		assert.deepEqual(await second.json(), { error: "No break offer is open." });
-
-		const saved = stores.chatStore.getChat(chat.id)!;
-		const taken = saved.messages.filter((m) => m.role === "custom" && m.customType === "break-taken");
-		assert.equal(taken.length, 1);
+			const saved = stores.chatStore.getChat(chat.id)!;
+			const taken = saved.messages.filter((m) => m.role === "custom" && m.customType === "break-taken");
+			assert.equal(taken.length, 1);
+		} finally {
+			piModels().deleteProvider(providerId);
+		}
 	});
 
 	// plan 002 part 4: Skip appends break-skipped, emits record-changed, returns { ok: true }
@@ -215,23 +278,48 @@ describe("POST /api/chats/[id]/break", () => {
 
 	// plan 002 part 4: changing lengthMinutes in settings after Take leaves the marker's saved lengthMinutes
 	it("preserves the saved lengthMinutes on break-taken after settings change", async () => {
+		const { piModels } = await import("../src/agent/models.ts");
+		const { isTurnRunning } = await import("../src/server/turn-liveness.ts");
+		const faux = createFauxCore({ tokenSize: { min: 64, max: 64 } });
+		const baseModel = faux.getModel();
+		const providerId = "faux-break-len-pres";
+		const modelId = "faux-teacher-model";
+		const streamFn: StreamFunction<Api, SimpleStreamOptions> = (_model, context, options) =>
+			faux.streamSimple(baseModel, context, options);
+		faux.setResponses([fauxAssistantMessage("Ready when you are.")]);
+		piModels().setProvider(
+			createProvider({
+				id: providerId,
+				name: "Faux Break Len",
+				auth: { apiKey: { name: "Faux key", resolve: async () => ({ auth: {}, source: "test" }) } },
+				models: [{ ...baseModel, id: modelId, provider: providerId }],
+				api: { stream: streamFn, streamSimple: streamFn },
+			}),
+		);
 		stores.settingsStore.writeSettings({ version: 1, breaks: { lengthMinutes: 8 } });
 		const chat = stores.chatStore.createChat("Length preserved");
+		stores.chatStore.saveSettings(chat.id, { model: { provider: providerId, id: modelId } });
 		stores.chatStore.saveMessages(chat.id, pendingOfferMessages("call_len"));
+		try {
+			const res = await postBreak(chat.id, { input: { type: "take", toolCallId: "call_len" } });
+			assert.equal(res.status, 200);
+			const deadline = Date.now() + 2000;
+			while (isTurnRunning(chat.id) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
 
-		const res = await postBreak(chat.id, { input: { type: "take", toolCallId: "call_len" } });
-		assert.equal(res.status, 200);
-
-		stores.settingsStore.writeSettings({ version: 1, breaks: { lengthMinutes: 20 } });
-		const saved = stores.chatStore.getChat(chat.id)!;
-		const state = breakState(saved.messages, saved.sideChats, TIMINGS, true, Date.now());
-		assert.equal(state.latest?.outcome, "taken");
-		assert.equal(state.latest?.lengthMinutes, 8);
+			stores.settingsStore.writeSettings({ version: 1, breaks: { lengthMinutes: 20 } });
+			const saved = stores.chatStore.getChat(chat.id)!;
+			const state = breakState(saved.messages, saved.sideChats, TIMINGS, true, Date.now());
+			assert.equal(state.latest?.outcome, "taken");
+			assert.equal(state.latest?.lengthMinutes, 8);
+		} finally {
+			piModels().deleteProvider(providerId);
+		}
 	});
 
-	// plan 002 part 4/5: Take at a unit end calls prepareUnitCutDuringBreak without awaiting it, and Skip does not
-	it("calls prepareUnitCutDuringBreak on Take at a unit end and not on Skip", async () => {
+	// plan 027 part 1: Take path no longer calls prepareUnitCutDuringBreak (the return turn's pre-turn gate handles due unit cuts); Skip does not either
+	it("does not call prepareUnitCutDuringBreak on Take or Skip", async () => {
 		const { piModels } = await import("../src/agent/models.ts");
+		const { isTurnRunning } = await import("../src/server/turn-liveness.ts");
 		const { preparedJudgments } = await import("../src/server/unit-cut.ts");
 		const faux = createFauxCore({ tokenSize: { min: 64, max: 64 } });
 		const baseModel = faux.getModel();
@@ -242,15 +330,7 @@ describe("POST /api/chats/[id]/break", () => {
 			calls++;
 			return faux.streamSimple(baseModel, context, options);
 		};
-		faux.setResponses([
-			fauxAssistantMessage(
-				JSON.stringify({
-					learnerWide: "steady",
-					commitments: "",
-					nodes: [{ nodeId: "n1", learned: "solid", errorsCorrected: "", openPoints: "" }],
-				}),
-			),
-		]);
+		faux.setResponses([fauxAssistantMessage("Continuing lesson.")]);
 		piModels().setProvider(
 			createProvider({
 				id: providerId,
@@ -321,11 +401,11 @@ describe("POST /api/chats/[id]/break", () => {
 			assert.equal(takeRes.status, 200);
 
 			const deadline = Date.now() + 2000;
-			while (!preparedJudgments.has(takeChat.id) && Date.now() < deadline) {
+			while ((calls === 0 || isTurnRunning(takeChat.id)) && Date.now() < deadline) {
 				await new Promise((r) => setTimeout(r, 10));
 			}
 			assert.equal(calls, 1);
-			assert.equal(preparedJudgments.get(takeChat.id)?.judgment.nodes.n1?.learned, "solid");
+			assert.equal(preparedJudgments.has(takeChat.id), false);
 		} finally {
 			preparedJudgments.clear();
 			piModels().deleteProvider(providerId);

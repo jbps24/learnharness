@@ -51,12 +51,29 @@ The stretch of a teaching lesson in which a break is due: the app opens it when 
 _Avoid_: Break timer, pause window
 
 **Break suggestion**:
-The teacher's offer of a short break, made in the next teacher turn once a break window is open, mid-node included, or at any time the learner asks for a break. It is never forced.
+The teacher's offer of a short break, made in the next teacher turn once a break window is open, mid-node included, or at any time the learner asks for a break. It is never forced. Once the teacher's turn ends, the offer shows as a break card in place of the composer.
 _Avoid_: Forced pause, break prompt
 
 **One-more-question offer**:
-A break suggestion that first offers the one question left to close the node. Skip then reads "Answer it first": the teacher poses that question, and the break window comes back with the answer to it.
+A break suggestion that first offers the one question left to close the node. Keep going then reads "Answer it first": the teacher poses that question, and the break window comes back with the answer to it.
 _Avoid_: Last question prompt
+
+**Overview first**:
+A teaching style chosen when a session starts or switched on in a running one: the course is taught in two passes, an overview pass and then a detail pass, instead of at full depth throughout.
+_Avoid_: Fast mode, skim mode
+
+**Pass**:
+One run of the teacher through all the plan's nodes. Node statuses reset at the start of each pass; the plan popup shows the pass label.
+
+**Overview pass**:
+The first pass of an Overview first session: each node gets its gist (core idea, key result in course notation, why it is needed) in one short turn and exactly one check. A miss gets a one-line correction, no repair, and the node carries a marker in the detail pass. No unit cuts.
+_Avoid_: Summary pass
+
+**Detail pass**:
+The second pass: every node taught in full, with unit cuts as in a Full depth session. At its end the teacher points to a practice session.
+
+**Pass offer**:
+The teacher's offer, at the end of the overview pass, to start the detail pass. It shows as a card in place of the composer: Start detail pass or Keep going in overview.
 
 **Closed point**:
 A moment in the teaching phase where the material just taught is closed: a unit end is the last node of a unit closed, before the teacher moves into the next unit; a node end is a node's check answered correctly with no repair pending. It is no longer a break rule; breaks do not wait for it.
@@ -86,6 +103,10 @@ _Avoid_: Old exam, test file
 What one exam task asks about one plan node: task type, givens, what is asked, answer format, typical numbers, points, its source task. When the file has a solution, also how points are given.
 _Avoid_: Exam question, template
 
+**Exam focus**:
+The learner's own words on what their exam focuses on, kept with the session's course material. It sets emphasis and question style in teaching, checks and practice; it never overrides a course method.
+_Avoid_: Exam instructions, professor notes
+
 **Reference file**:
 A course file the course was built from but that does not set what is learned; consulted for depth, never binding.
 _Avoid_: Textbook file, background file
@@ -93,6 +114,18 @@ _Avoid_: Textbook file, background file
 **Reference pointer**:
 The sections of a reference file that cover one plan node.
 _Avoid_: Bookmark, citation
+
+**Complete material**:
+A course material file that carries both what is taught and how (Skript, Mitschrift). The default label.
+_Avoid_: Script
+
+**Overview material**:
+A course material file that carries what is taught but not how (slides). The reference file supplies the how.
+_Avoid_: Slides file
+
+**Book route**:
+What one plan node's pointed reference sections add to its slide route: the derivation and the steps in between, in the slides' notation. Read once and stored.
+_Avoid_: Book method, book summary
 
 **Course-method note**:
 The wire-only note that tells the tutor the course methods for a node (or the unresolved conflict). It is sent again when the node's methods change or a lesson-record cut drops it.

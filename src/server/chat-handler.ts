@@ -33,7 +33,7 @@ import { fileAccessPolicy } from "./file-access.ts";
 import { collectToolCallIds } from "./pi/call-ids.ts";
 import { providerEventNote } from "../agent/provider-events.ts";
 import { effectiveSettings, stores } from "./stores.ts";
-import { getPluginAgentContributions, getPluginHost } from "./plugins.ts";
+import { getPluginAgentContributions, getPluginHost, readyPluginAgentContributions } from "./plugins.ts";
 import { preparePluginQuestionSubmission, reconcilePluginQuestionCompatibility, type QuestionTypeResolver } from "./plugin-questions.ts";
 import { searchAvailable, searchProvider } from "./search.ts";
 import { prepareSubmissionImages, prepareSubmissionImageChannels, prepareProblemSubmissionImageChannels, submissionImagePolicyKey } from "./submission-images.ts";
@@ -56,18 +56,21 @@ import { sideChats, type SideChatService } from "./side-chat.ts";
 import { SIDE_CONTEXT_BUDGET_ERROR, sideBudgetRetryDrops, sideContextWindow } from "./side-context-budget.ts";
 import { registerTurn, rememberTurnFailure, unregisterTurn } from "./turn-runs.ts";
 import { persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-service.ts";
+import { newPassStartMessage } from "../core/passes.ts";
 import { hasProbeDone, hasUnresolvedQuestion, newUnitsNoteMessage, pendingPluginQuestionOf, pluginQuestionCallsOf, questionCallsOf } from "../core/native-messages.ts";
-import { breakNotesFor, breakTimings } from "../core/breaks.ts";
-import { courseNotesFor, practiceCourseNotesFor } from "../core/course-notes.ts";
+import { breakNotesFor, breakState, breakTimings } from "../core/breaks.ts";
+import { courseNotesFor, examFocusNotesFor, practiceCourseNotesFor } from "../core/course-notes.ts";
 import { samePluginQuestionOccurrence } from "../core/plugin-questions.ts";
 import { composeInstructions } from "../agent/teacher-agent.ts";
-import { ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight, antigravityRequestTrigger, antigravitySummaryFit, antigravityKeptTail, type CompactionDeps } from "./compaction.ts";
+import { BREAK_COMPACTION_FACTOR, ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight, antigravityRequestTrigger, antigravitySummaryFit, antigravityKeptTail, type CompactionDeps } from "./compaction.ts";
 import { COMPACTION_RESERVE_TOKENS } from "../core/compaction.ts";
 import { catalogContextLimits, refreshConnectionCatalog } from "./model-catalog.ts";
 import { emit } from "../core/events.ts";
 import { courseFilesUsed, mergeCourseFiles } from "../core/course-files.ts";
-import { assignmentTargets } from "../core/course-assign.ts";
-import { createCourseAssignWorker } from "../agent/subagents/course-assign.ts";
+import { assignmentTargets, labelTargets } from "../core/course-assign.ts";
+import type { ChatStore } from "../core/ports.ts";
+import { createBookRouteWorker } from "../agent/subagents/book-route.ts";
+import { createCourseAssignWorker, createCourseLabelWorker } from "../agent/subagents/course-assign.ts";
 import { createCourseAssignQueue } from "./course-assign-queue.ts";
 import { detectCourseFileChanges, mergeDetectedCourseFileChanges } from "./course-fingerprint.ts";
 export { detectCourseFileChanges };
@@ -87,7 +90,7 @@ import {
 	type TurnInput,
 } from "../core/input-events.ts";
 import { steerDelivered } from "../core/contracts.ts";
-import type { CallUsage, CourseMaterial, PlanTree } from "../core/contracts.ts";
+import type { CallUsage, ChatRecord, CourseMaterial, PlanTree } from "../core/contracts.ts";
 
 const NO_REPLY_TO_RETRY = "There is no reply to retry.";
 
@@ -151,7 +154,32 @@ const courseAssignQueue = createCourseAssignQueue({
 	chatStore: stores.chatStore,
 	jobStore: stores.jobStore,
 	worker: createCourseAssignWorker({ engineFor: () => resolveEngine("pdfReader") }),
+	labelWorker: createCourseLabelWorker({ engineFor: () => resolveEngine("pdfReader") }),
+	bookRouteWorker: createBookRouteWorker({ engineFor: () => resolveEngine("pdfReader") }),
 	emit,
+});
+
+export interface MaterialKindBackfillDeps {
+	chatStore: Pick<ChatStore, "getChat">;
+	enqueueLabel: (chatId: string, paths: readonly string[]) => Promise<void>;
+}
+
+/** Plan 020 part 2: queue label jobs for assigned material files missing materialKind (at most once retry per app run per file). */
+export function createMaterialKindBackfill(deps: MaterialKindBackfillDeps): (chatId: string) => void {
+	const attempts = new Map<string, number>();
+	return (chatId) => {
+		const material = deps.chatStore.getChat(chatId)?.courseMaterial;
+		if (!material) return;
+		const due = labelTargets(material).filter((path) => (attempts.get(`${chatId}\0${path}`) ?? 0) < 2);
+		if (due.length === 0) return;
+		for (const path of due) attempts.set(`${chatId}\0${path}`, (attempts.get(`${chatId}\0${path}`) ?? 0) + 1);
+		void deps.enqueueLabel(chatId, due).catch((err) => console.error(`[chat ${chatId}] course label queue failed:`, err));
+	};
+}
+
+const backfillMaterialKinds = createMaterialKindBackfill({
+	chatStore: stores.chatStore,
+	enqueueLabel: (chatId, paths) => courseAssignQueue.enqueueLabel(chatId, paths),
 });
 
 /** Plan 007 part 3, trigger 1: assign the files a turn just added. */
@@ -198,6 +226,12 @@ function assignAfterPlanInit(chatId: string, previousTree: PlanTree | undefined,
 		emit("course-material-changed", { chatId });
 	}
 	if (result.targets.length > 0) void courseAssignQueue.enqueue(chatId, result.targets);
+	syncBookRoutes(chatId);
+}
+
+/** Plan 020 part 3: compute due book routes, prune stale ones, and enqueue missing targets. */
+export function syncBookRoutes(chatId: string): void {
+	void courseAssignQueue.syncBookRoutes(chatId).catch((err) => console.error(`[chat ${chatId}] book route sync failed:`, err));
 }
 
 function settlementErrorText(error: unknown): string {
@@ -277,8 +311,117 @@ setJobRespawn((jobId) => void jobRunner.runJob(jobId));
 // tools read it fresh per call (allowed folders + the app's private paths).
 setFileAccessPolicy(fileAccessPolicy);
 
+/** The chat's latest break is taken and not yet ended (plan 027 part 3). */
+function inTakenBreak(chatId: string, effective: ReturnType<typeof effectiveSettings>): boolean {
+	const record = stores.chatStore.getChat(chatId);
+	if (!record) return false;
+	return breakState(record.messages, record.sideChats, breakTimings(effective.breaks), true, Date.now()).latest?.outcome === "taken";
+}
+
+function buildConversationAgent(
+	chatId: string,
+	kind: ChatRecord["kind"],
+	effective: ReturnType<typeof effectiveSettings>,
+	teaching: boolean,
+	agentOpts: AgentBuildOptions,
+): TeachingAgent {
+	return kind === "practice"
+		? createPracticeAgent(
+				{
+					chatId,
+					chatStore: stores.chatStore,
+					// TARGET VALIDATION (owner round 9): the practice tools read the
+					// WHOLE graph fresh per pose — targets validate against every
+					// proposition, not just the session's picks (pickless sessions
+					// and future graph-tools poses stay valid).
+					graphNodes: () => stores.graphStore.readNodes(),
+					// THE RARELY-NEEDED SET (owner round 10): research + pdf jobs
+					// (same runner/gating as the teacher's — research honestly
+					// absent when no engine is live) and the map readers behind
+					// the SAME settings gate as the prober's.
+					jobs: {
+						chatId,
+						jobStore: stores.jobStore,
+						spawn: (job, input) => void jobRunner.runJob(job.id, input),
+						searchAvailable,
+					},
+					...(graphToolsEnabled(effective) ? { graph: { chatStore: stores.chatStore, graphStore: stores.graphStore } } : {}),
+				},
+				agentOpts,
+			)
+		: teaching
+		? createTeacherAgent(
+				{
+					chatId,
+					chatStore: stores.chatStore,
+					jobStore: stores.jobStore,
+					spawn: (job, input) => void jobRunner.runJob(job.id, input),
+					// The registry drop's signal (2026-09-20): no live engine
+					// = no research tool in the teacher's registry.
+					searchAvailable,
+					breaks: () => effectiveSettings().breaks,
+					now: Date.now,
+					onPlanSaved: (previous, next) => assignAfterPlanInit(chatId, previous, next),
+				},
+				agentOpts,
+			)
+		: createProberAgent(
+				{
+					chatId,
+					chatStore: stores.chatStore,
+					deliver: (steer) => void deliverJobResult(steer),
+					// Fix wave (2026-09-20): the prober carries research + pdf
+					// dispatch (owner ruling — phase-omnipresent), so its ctx
+					// needs the same job wiring as the teacher's.
+					jobStore: stores.jobStore,
+					spawn: (job, input) => void jobRunner.runJob(job.id, input),
+					searchAvailable,
+					// The map reader (wave 7): the prober reads the learner's
+					// knowledge graph through tools when the gate opens —
+					// graph master switch AND the agent.graphTools toggle.
+					...(graphToolsEnabled(effective) ? { graphStore: stores.graphStore } : {}),
+				},
+				agentOpts,
+			);
+}
+
+/** Build the system prompt and optional agy resume descriptor for a compaction gate. */
+function antigravityGateShape(
+	chatId: string,
+	record: Pick<ChatRecord, "kind" | "messages">,
+	effective: ReturnType<typeof effectiveSettings>,
+	engine: PiEngine,
+	canComputeTools: boolean,
+	pluginContributions: AgentBuildOptions["pluginContributions"],
+) {
+	const teaching = hasProbeDone(record.messages);
+	if (engine.model.provider === ANTIGRAVITY_PROVIDER && canComputeTools) {
+		const gateAgent = buildConversationAgent(chatId, record.kind, effective, teaching, {
+			pluginContributions,
+			engine,
+			toolToggles: effective.agent.tools,
+			chatId,
+			promptSwitches: effective.agent.prompts,
+		});
+		return {
+			instructions: gateAgent.state.systemPrompt,
+			resume: { chatId, model: engine.model.id, tools: gateAgent.state.tools },
+		};
+	}
+	return {
+		instructions: composeInstructions(
+			record.kind === "practice" ? "practice" : teaching ? "teacher" : "prober",
+			effective.agent.prompts,
+		),
+		resume: { chatId, model: engine.model.id },
+	};
+}
+
 /** Build CompactionDeps for background maintenance (settle kick or break cut prep), or null when unavailable. */
-export function backgroundCompactionDeps(chatId: string): CompactionDeps | null {
+export function backgroundCompactionDeps(
+	chatId: string,
+	options?: { pluginContributions?: AgentBuildOptions["pluginContributions"]; unknownTools?: boolean },
+): CompactionDeps | null {
 	const fresh = effectiveSettings();
 	const spec = resolveConversationSpec(stores.chatStore.getChat(chatId)?.settings, fresh.models.strong);
 	if (!spec || !connectionBackgroundAllowed(spec.provider)) return null;
@@ -287,7 +430,17 @@ export function backgroundCompactionDeps(chatId: string): CompactionDeps | null 
 	const kickModelId = `${kickEngine.model.provider}:${kickEngine.model.id}`;
 	const freshRecord = stores.chatStore.getChat(chatId);
 	if (!freshRecord) return null;
-	const kickInstructions = composeInstructions(freshRecord.kind === "practice" ? "practice" : "teacher");
+	const hasExplicitContributions = options !== undefined && "pluginContributions" in options;
+	const readyContributions = hasExplicitContributions ? options.pluginContributions : readyPluginAgentContributions();
+	const canComputeTools = !options?.unknownTools && (hasExplicitContributions || readyContributions !== undefined);
+	const { instructions: kickInstructions, resume } = antigravityGateShape(
+		chatId,
+		freshRecord,
+		fresh,
+		kickEngine,
+		canComputeTools,
+		readyContributions,
+	);
 	return {
 		chatStore: stores.chatStore,
 		engine: kickEngine,
@@ -300,8 +453,8 @@ export function backgroundCompactionDeps(chatId: string): CompactionDeps | null 
 			catalogContextLimits().get(kickModelId),
 		),
 		systemPromptTokens: Math.ceil(kickInstructions.length / 4),
-		requestOverLimit: antigravityRequestTrigger(kickEngine.model.provider, kickInstructions),
-		keptTail: antigravityKeptTail(kickEngine.model.provider, kickInstructions),
+		requestOverLimit: antigravityRequestTrigger(kickEngine.model.provider, kickInstructions, resume),
+		keptTail: antigravityKeptTail(kickEngine.model.provider, kickInstructions, resume),
 		summaryRequestFits: antigravitySummaryFit(kickEngine.model.provider),
 	};
 }
@@ -309,7 +462,7 @@ export function backgroundCompactionDeps(chatId: string): CompactionDeps | null 
 /** The route-facing entry: parse {chatId, input} and run one turn. */
 export async function handleChatRequest(
 	req: Request,
-	buildAgent?: (opts: AgentBuildOptions & { teaching: boolean }) => TeachingAgent,
+	buildAgent?: (opts: Omit<AgentBuildOptions, "messages"> & { messages: LhMessage[]; teaching: boolean }) => TeachingAgent,
 	sideContext: Pick<SideChatService, "snapshot"> = sideChats,
 ): Promise<Response> {
 	let body: { chatId?: unknown; input?: unknown };
@@ -340,7 +493,7 @@ export async function handleChatRequest(
 export async function handleChatInput(
 	chatId: string,
 	input: TurnInput,
-	buildAgent?: (opts: AgentBuildOptions & { teaching: boolean }) => TeachingAgent,
+	buildAgent?: (opts: Omit<AgentBuildOptions, "messages"> & { messages: LhMessage[]; teaching: boolean }) => TeachingAgent,
 	sideContext: Pick<SideChatService, "snapshot"> = sideChats,
 ): Promise<Response> {
 	await reconcilePluginQuestionCompatibility(stores.chatStore, chatId);
@@ -491,10 +644,25 @@ export async function handleChatInput(
 		if (err instanceof ChatInputError) return Response.json({ error: err.message }, { status: 400 });
 		throw err;
 	}
+	let pluginContributions: AgentBuildOptions["pluginContributions"];
+	if (!buildAgent) {
+		try { pluginContributions = await getPluginAgentContributions(); }
+		catch (error) {
+			// Plugin startup failures must not make the native lesson unusable.
+			console.error("[plugins] Agent contributions unavailable:", error);
+		}
+	}
 	const modelIdForCompaction = `${conversationEngine.model.provider}:${conversationEngine.model.id}`;
 	const contextWindow = catalogContextLimits().get(modelIdForCompaction);
 	const thresholdTokens = effectiveThresholdTokens(effective.compaction?.thresholdTokens, contextWindow);
-	const instructions = composeInstructions(record.kind === "practice" ? "practice" : "teacher");
+	const { instructions, resume: antigravityResume } = antigravityGateShape(
+		chatId,
+		record,
+		effective,
+		conversationEngine,
+		!buildAgent && input.type !== "retry-reply",
+		pluginContributions,
+	);
 	const systemPromptTokens = Math.ceil(instructions.length / 4);
 	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
 	const fitsSideContext = (messages: readonly LhMessage[]) => {
@@ -524,8 +692,8 @@ export async function handleChatInput(
 			includeReasoning: effective.compaction.includeReasoning,
 			thresholdTokens,
 			systemPromptTokens,
-			requestOverLimit: antigravityRequestTrigger(conversationEngine.model.provider, instructions),
-			keptTail: antigravityKeptTail(conversationEngine.model.provider, instructions),
+			requestOverLimit: antigravityRequestTrigger(conversationEngine.model.provider, instructions, antigravityResume),
+			keptTail: antigravityKeptTail(conversationEngine.model.provider, instructions, antigravityResume),
 			summaryRequestFits: antigravitySummaryFit(compactionEngine.model.provider),
 			projectMessages: (current) => {
 				try {
@@ -563,14 +731,6 @@ export async function handleChatInput(
 		},
 		chatId,
 	);
-	let pluginContributions: AgentBuildOptions["pluginContributions"];
-	if (!buildAgent) {
-		try { pluginContributions = await getPluginAgentContributions(); }
-		catch (error) {
-			// Plugin startup failures must not make the native lesson unusable.
-			console.error("[plugins] Agent contributions unavailable:", error);
-		}
-	}
 	const compactedRecord = stores.chatStore.getChat(chatId);
 	if (!compactedRecord) return Response.json({ error: "Unknown chat" }, { status: 404 });
 	record = compactedRecord;
@@ -725,17 +885,29 @@ export async function handleChatInput(
 		&& record.tree && record.tree.nodes.length >= 1 && !record.tree.units
 		&& !record.messages.some((m) => m.role === "custom" && m.customType === "units-note")
 	) appends = [...appends, newUnitsNoteMessage()];
+	// Plan 024 part 3: an overview-first session's first pass starts once the probe is done.
+	if (
+		appends.length > 0 && input.type !== "retry" && record.kind !== "practice"
+		&& record.teachingStyle === "overview-first"
+		&& hasProbeDone(record.messages)
+		&& !record.messages.some((m) => m.role === "custom" && m.customType === "pass-start")
+		&& !appends.some((m) => m.role === "custom" && m.customType === "pass-start")
+	) appends = [...appends, newPassStartMessage("overview")];
 	// Plan 002 part 4 (choice 8): break notes ride learner inputs of a teaching turn only.
 	const learnerInput = input.type === "text" || input.type === "answer" || input.type === "plugin-question-answer"
 		|| input.type === "plugin-problem-submission" || input.type === "thinking";
 	// Plan 007 part 6: practice turns take the inherited course methods on the same seam.
 	if (record.kind === "practice" && learnerInput) {
 		appends = [...appends, ...practiceCourseNotesFor([...record.messages, ...appends], record.courseMaterial)];
+		// Plan 025 part 2: the exam focus rides practice learner inputs too.
+		appends = [...appends, ...examFocusNotesFor([...record.messages, ...appends], record.courseMaterial, "practice")];
 	}
 	if (record.kind !== "practice" && learnerInput) {
 		// Plan 015: a course file changed on disk is flagged before the teaching notes are built.
 		const courseMaterial = await refreshCourseFileChanges(chatId);
 		if (record.tree) appends = [...appends, ...courseNotesFor([...record.messages, ...appends], record.tree, courseMaterial)];
+		// Plan 025 part 2: the exam focus rides every phase, the probe included (no plan tree needed).
+		appends = [...appends, ...examFocusNotesFor([...record.messages, ...appends], courseMaterial)];
 		appends = [...appends, ...breakNotesFor([...record.messages, ...appends], record.sideChats, breakTimings(effective.breaks), effective.breaks.enabled, Date.now())];
 	}
 	const afterInput = [...record.messages, ...appends];
@@ -900,65 +1072,8 @@ export async function handleChatInput(
 	// problem + conclude. buildAgent stays honored (the test seam is
 	// uniform across kinds).
 	const constructed: TeachingAgent = buildAgent
-		? buildAgent({ ...agentOpts, teaching })
-		: record.kind === "practice"
-			? createPracticeAgent(
-					{
-						chatId,
-						chatStore: stores.chatStore,
-						// TARGET VALIDATION (owner round 9): the practice tools read the
-						// WHOLE graph fresh per pose — targets validate against every
-						// proposition, not just the session's picks (pickless sessions
-						// and future graph-tools poses stay valid).
-						graphNodes: () => stores.graphStore.readNodes(),
-						// THE RARELY-NEEDED SET (owner round 10): research + pdf jobs
-						// (same runner/gating as the teacher's — research honestly
-						// absent when no engine is live) and the map readers behind
-						// the SAME settings gate as the prober's.
-						jobs: {
-							chatId,
-							jobStore: stores.jobStore,
-							spawn: (job, input) => void jobRunner.runJob(job.id, input),
-							searchAvailable,
-						},
-						...(graphToolsEnabled(effective) ? { graph: { chatStore: stores.chatStore, graphStore: stores.graphStore } } : {}),
-					},
-					agentOpts,
-				)
-			: teaching
-			? createTeacherAgent(
-					{
-						chatId,
-						chatStore: stores.chatStore,
-						jobStore: stores.jobStore,
-						spawn: (job, input) => void jobRunner.runJob(job.id, input),
-						// The registry drop's signal (2026-09-20): no live engine
-						// = no research tool in the teacher's registry.
-						searchAvailable,
-						breaks: () => effectiveSettings().breaks,
-						now: Date.now,
-						onPlanSaved: (previous, next) => assignAfterPlanInit(chatId, previous, next),
-					},
-					agentOpts,
-				)
-			: createProberAgent(
-					{
-						chatId,
-						chatStore: stores.chatStore,
-						deliver: (steer) => void deliverJobResult(steer),
-						// Fix wave (2026-09-20): the prober carries research + pdf
-						// dispatch (owner ruling — phase-omnipresent), so its ctx
-						// needs the same job wiring as the teacher's.
-						jobStore: stores.jobStore,
-						spawn: (job, input) => void jobRunner.runJob(job.id, input),
-						searchAvailable,
-						// The map reader (wave 7): the prober reads the learner's
-						// knowledge graph through tools when the gate opens —
-						// graph master switch AND the agent.graphTools toggle.
-						...(graphToolsEnabled(effective) ? { graphStore: stores.graphStore } : {}),
-					},
-					agentOpts,
-				);
+		? buildAgent({ ...agentOpts, messages: agentMessages, teaching })
+		: buildConversationAgent(chatId, record.kind, effective, teaching, agentOpts);
 
 	// A test-injected agent gets no usage collector (tests assert the
 	// transcript, not the money channel); when it's ours, usage flows through
@@ -1038,6 +1153,7 @@ export async function handleChatInput(
 				const stamped = persistTurn(stores.chatStore, chatId, persistBaseCount, admittedMessages, isAborted);
 				noteSteersDurable(chatId, stores.chatStore.getChat(chatId)?.messages ?? stamped);
 					assignAddedCourseFiles(chatId, collectCourseFiles(chatId, record.messages.length));
+				backfillMaterialKinds(chatId);
 				// usage log append (idempotent per turn id) — the stats bar
 				// refolds this on the client after the turn settles. The
 				// provenance message is the turn's FIRST new assistant message.
@@ -1095,7 +1211,12 @@ export async function handleChatInput(
 				// tests (the extraction precedent — scripted chats are
 				// fixtures; the service itself is pinned directly).
 				if (process.env.NODE_ENV !== "test" && !pendingSideBudgetError && (!requestCycle || requestCycle.dispatched))
-					kickCompaction(() => backgroundCompactionDeps(chatId), chatId);
+					kickCompaction(
+						() => backgroundCompactionDeps(chatId, { pluginContributions, unknownTools: !!buildAgent }),
+						chatId,
+						// Plan 027 part 3: in a taken break the learner is away, so compact earlier.
+						inTakenBreak(chatId, effective) ? BREAK_COMPACTION_FACTOR : 1,
+					);
 			},
 		});
 		// The turn is now a live background object: register it so any view

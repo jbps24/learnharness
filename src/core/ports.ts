@@ -57,7 +57,7 @@ export interface ChatStore {
 	/** Create a session record (persisted immediately). */
 	/** Create a session record; kind "practice" marks a practice session
 	 *  (absent = teach, the default). */
-	createChat(title: string, kind?: "practice"): ChatRecord;
+	createChat(title: string, kind?: "practice", teachingStyle?: "overview-first"): ChatRecord;
 	/** The full record, or null if unknown id / corrupt file. */
 	getChat(id: string): ChatRecord | null;
 	/** All sessions, newest activity first (the sidebar's list view). */
@@ -103,6 +103,8 @@ export interface ChatStore {
 	updateSideChats(id: string, update: (threads: SideChatThread[]) => SideChatThread[]): SideChatThread[] | null;
 	getCourseMaterial(chatId: string): CourseMaterial | null;
 	setCourseMaterial(chatId: string, material: CourseMaterial): void;
+	/** Mark a running session overview-first (plan 024). Silent, not conversation activity. */
+	setTeachingStyle(chatId: string, teachingStyle: "overview-first"): void;
 }
 
 // ─── GraphStore — the append-only evidence ledgers (data/graph) ──────────────

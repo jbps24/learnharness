@@ -825,6 +825,18 @@ export function recoverStaleJobs(): void {
 	}
 }
 
+/** A wake turn is about to start for this chat: a queued entry is waking, or
+ *  one not deferred would be delivered now. A queue held by an open question
+ *  (or a dismissal) waits for the learner, not for the Mac. */
+export function wakePending(chatId: string): boolean {
+	const queue = state().queues.get(chatId) ?? [];
+	if (queue.some((entry) => entry.waking)) return true;
+	if (!queue.some((entry) => !entry.deferred)) return false;
+	const record = stores.chatStore.getChat(chatId)?.messages ?? [];
+	if (hasUnresolvedQuestion(record) || endsInDismissal(record) || endsInQuestionRecovery(record)) return false;
+	return automaticFollowUpAllowed(chatId);
+}
+
 /** The /api/jobs entry: job list for the client poll (+ lazy recovery). */
 export function listJobs(chatId: string): JobRecord[] {
 	if (process.env.NODE_ENV !== "test") recoverStaleJobs();

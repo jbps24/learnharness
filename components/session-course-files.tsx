@@ -7,7 +7,7 @@ import { usePopoverDismiss } from "./popover-dismiss.ts";
 import {
 	CONFLICT_TIP, CourseFileDetailsDialog, RETRY_FAILED_TEXT, RETRY_UNTICKED_TIP, STATUS_LABEL,
 } from "./course-file-details-dialog.tsx";
-import { fileCategory, filePathLabel } from "@/src/core";
+import { fileCategory, fileMaterialKind, filePathLabel } from "@/src/core";
 import type { CourseFile, CourseMaterial } from "@/src/core";
 
 interface CourseResponse {
@@ -124,13 +124,41 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 	const [overrides, setOverrides] = useState<Record<string, boolean>>({});
 	const [hint, setHint] = useState<string | null>(null);
 	const [detailsPath, setDetailsPath] = useState<string | null>(null);
+	const [focus, setFocus] = useState("");
+	const [focusStatus, setFocusStatus] = useState<string | null>(null);
+	const [focusError, setFocusError] = useState<string | null>(null);
+	const focusTextareaRef = useRef<HTMLTextAreaElement>(null);
+	const focusFocusedRef = useRef(false);
+	const focusRef = useRef(focus);
+	focusRef.current = focus;
+	const savedFocusRef = useRef<string | null>(null);
+	const activeChatIdRef = useRef(chatId);
+	activeChatIdRef.current = chatId;
+
+	useEffect(() => {
+		focusFocusedRef.current = false;
+		focusRef.current = "";
+		savedFocusRef.current = null;
+		setFocus("");
+		setFocusStatus(null);
+		setFocusError(null);
+	}, [chatId]);
 
 	const refresh = useCallback(async () => {
 		try {
 			const res = await fetch(`/api/chats/${chatId}/course`);
-			if (!res.ok) return;
+			if (activeChatIdRef.current !== chatId || !res.ok) return;
 			const next = (await res.json()) as CourseResponse;
+			if (activeChatIdRef.current !== chatId) return;
 			setOverrides({});
+			const serverFocus = next.material?.examFocus ?? "";
+			const isFocused = focusFocusedRef.current
+				|| (typeof document !== "undefined" && focusTextareaRef.current !== null && document.activeElement === focusTextareaRef.current);
+			if (!isFocused && (savedFocusRef.current === null || focusRef.current === savedFocusRef.current)) {
+				savedFocusRef.current = serverFocus;
+				focusRef.current = serverFocus;
+				setFocus(serverFocus);
+			}
 			setData(next);
 			setDetailsPath((current) => (current && !next.material?.files.some((f) => f.path === current) ? null : current));
 		} catch {
@@ -154,8 +182,8 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 		if (active) void refreshRef.current();
 	});
 
-	if (!active || !data?.material || data.material.files.length === 0) return null;
-	const { files, methods, conflicts } = data.material;
+	if (!active || !data) return null;
+	const { files, methods, conflicts } = data.material ?? { files: [], methods: [], conflicts: [] };
 	const ordered = [...files].sort((a, b) => a.addedAt.localeCompare(b.addedAt));
 	const groups = [
 		{ label: "Course material", group: ordered.filter((f) => fileCategory(f) === "material") },
@@ -172,6 +200,18 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 			});
 		} catch {
 			/* the list stays as it was; the re-read event updates it on success */
+		}
+	};
+
+	const markKind = async (file: CourseFile, materialKind: "complete" | "overview") => {
+		try {
+			await fetch(`/api/chats/${chatId}/course`, {
+				method: "PATCH",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ path: file.path, materialKind }),
+			});
+		} catch {
+			/* the label stays as it was; the re-read event updates it on success */
 		}
 	};
 
@@ -217,6 +257,35 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 		}
 	};
 
+	/** Saves the exam focus on blur (plan 025 part 3); shows `Saved` or the route's error. */
+	const saveFocus = async () => {
+		const valueToSave = focusRef.current;
+		const trimmed = valueToSave.trim();
+		setFocusStatus(null);
+		setFocusError(null);
+		if (trimmed === (savedFocusRef.current ?? "").trim()) return;
+		const requestChatId = chatId;
+		try {
+			const res = await fetch(`/api/chats/${requestChatId}/course`, {
+				method: "PATCH",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ examFocus: valueToSave }),
+			});
+			if (activeChatIdRef.current !== requestChatId) return;
+			if (res.ok) {
+				savedFocusRef.current = valueToSave;
+				setFocusStatus("Saved");
+				return;
+			}
+			const body = (await res.json().catch(() => null)) as { error?: string } | null;
+			if (activeChatIdRef.current !== requestChatId) return;
+			setFocusError(body?.error || "Couldn't reach the app. Try again.");
+		} catch {
+			if (activeChatIdRef.current !== requestChatId) return;
+			setFocusError("Couldn't reach the app. Try again.");
+		}
+	};
+
 	const toggleOpen = () => {
 		const next = !open;
 		setOpen(next);
@@ -258,12 +327,14 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 
 	return (
 		<div className="pl-6 pr-2 pb-1 text-xs" data-testid="session-course-files">
+			{files.length > 0 && (
 			<button type="button" onClick={toggleOpen} aria-expanded={open}
 				className="flex items-center gap-1 text-muted-foreground hover:text-foreground">
 				{open ? <ChevronDown className="size-3" aria-hidden="true" /> : <ChevronRight className="size-3" aria-hidden="true" />}
 				<span>Files ({files.length})</span>
 			</button>
-			{open && (
+			)}
+			{files.length > 0 && open && (
 				<div className="mt-1 space-y-2">
 					{groups.map(({ label, group }) => (
 					<div key={label}>
@@ -291,6 +362,11 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 											{STATUS_LABEL[file.status]}
 										</span>
 									)}
+									{file.status === "assigned" && fileCategory(file) === "material" && (
+										<span className="shrink-0 rounded bg-muted px-1 text-muted-foreground">
+											{fileMaterialKind(file) === "overview" ? "Overview" : "Complete"}
+										</span>
+									)}
 									{file.via === "inherited" && <span className="shrink-0 text-muted-foreground">from lesson</span>}
 									{conflicted && <span title={CONFLICT_TIP} className="shrink-0">⚠</span>}
 									<button type="button" data-testid="course-file-details"
@@ -309,9 +385,33 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 				</div>
 			)}
 			{hint && <div className="mt-1 text-muted-foreground">{hint}</div>}
-			<CourseFileDetailsDialog file={files.find((f) => f.path === detailsPath) ?? null}
-				material={data.material} nodes={data.nodes} lessonNodes={data.lessonNodes ?? []}
-				onClose={() => setDetailsPath(null)} onMove={(f, category) => void moveFile(f, category)} onRetry={retryFile} onRemove={removeFile} onReplace={replaceFile} />
+			<div className="mt-2">
+				<label className="font-medium text-muted-foreground">
+					Exam focus
+					<textarea ref={focusTextareaRef} value={focus} rows={3}
+						placeholder={'What does your examiner focus on? E.g. "Oral exam; every question starts from a block diagram: draw it and explain each block."'}
+						onFocus={() => { focusFocusedRef.current = true; }}
+						onChange={(e) => {
+							const next = e.target.value;
+							focusRef.current = next;
+							setFocus(next);
+							setFocusStatus(null);
+							setFocusError(null);
+						}}
+						onBlur={() => {
+							focusFocusedRef.current = false;
+							void saveFocus();
+						}}
+						className="mt-1 w-full resize-y rounded-md border bg-background p-1.5 font-normal text-foreground" />
+				</label>
+				{focusStatus && <div className="text-muted-foreground">{focusStatus}</div>}
+				{focusError && <div className="text-destructive">{focusError}</div>}
+			</div>
+			{data.material && (
+				<CourseFileDetailsDialog file={files.find((f) => f.path === detailsPath) ?? null}
+					material={data.material} nodes={data.nodes} lessonNodes={data.lessonNodes ?? []}
+					onClose={() => setDetailsPath(null)} onMove={(f, category) => void moveFile(f, category)} onMarkKind={(f, kind) => void markKind(f, kind)} onRetry={retryFile} onRemove={removeFile} onReplace={replaceFile} />
+			)}
 		</div>
 	);
 }

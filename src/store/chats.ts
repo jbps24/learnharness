@@ -34,7 +34,7 @@ function chatFile(id: string): string {
  *  phase, busy, pendingQuestion) is already announced by turn-started /
  *  turn-settled, which the sidebar refetches on. Silence here is law,
  *  not oversight. */
-function createChat(title: string, kind?: "practice"): ChatRecord {
+function createChat(title: string, kind?: "practice", teachingStyle?: "overview-first"): ChatRecord {
 	const now = new Date().toISOString();
 	const record: ChatRecord = {
 		id: `chat_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`,
@@ -45,6 +45,7 @@ function createChat(title: string, kind?: "practice"): ChatRecord {
 		// Practice sessions carry the marker; teach stays ABSENT (absence
 		// reads as teach — pre-practice records never migrate).
 		...(kind === "practice" ? { kind: "practice" as const } : {}),
+		...(teachingStyle === "overview-first" ? { teachingStyle } : {}),
 	};
 	fs.mkdirSync(PATHS.chats, { recursive: true });
 	writeChat(record);
@@ -269,6 +270,14 @@ function setCourseMaterial(chatId: string, material: CourseMaterial): void {
 	writeChat(record);
 }
 
+/** Mark a running session overview-first (the plan popup's Start overview pass). Not conversation activity. */
+function setTeachingStyle(chatId: string, teachingStyle: "overview-first"): void {
+	const record = getChat(chatId);
+	if (!record) throw new Error(`Chat not found: ${chatId}`);
+	record.teachingStyle = teachingStyle;
+	writeChat(record);
+}
+
 export const chatStore: ChatStore = {
 	createChat,
 	getChat,
@@ -285,4 +294,5 @@ export const chatStore: ChatStore = {
 	updateSideChats,
 	getCourseMaterial,
 	setCourseMaterial,
+	setTeachingStyle,
 };

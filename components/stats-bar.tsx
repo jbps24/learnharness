@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { ClockIcon } from "lucide-react";
+import { readLearningTimeHidden, writeLearningTimeHidden } from "@/components/learning-time-visibility";
 import { ANTIGRAVITY_PROVIDER, CLAUDE_CODE_PROVIDER, sessionCacheHitRate, subscriptionLabels, subscriptionLabel, type cliContextWindowOf, type SessionPricing, type TurnUsage } from "@/src/core";
 import { formatTokens, formatUsd, planCostLabel, prettyModel } from "@/components/usage-format";
 import { ModelControl, catalogLimits, useModelCatalog } from "@/components/model-picker";
@@ -19,6 +21,15 @@ export function contextLimitForModel(model: string | undefined, limits: Readonly
 	if (!model) return null;
 	if (model.startsWith(`${CLAUDE_CODE_PROVIDER}:`)) return cliWindow?.model === model ? cliWindow.tokens : null;
 	return limits?.get(model) ?? null;
+}
+
+function isFocusVisibleTarget(target: HTMLElement): boolean {
+	try {
+		if (target.matches(":focus")) return target.matches(":focus-visible");
+	} catch {
+		/* Environments without :focus-visible selector support fall back to pointer tracking. */
+	}
+	return true;
 }
 
 /**
@@ -73,6 +84,23 @@ export function StatsBar({
 	leadingSlot?: ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
+	// Read after mount so the server and first client render both show the time.
+	const [learningTimeHidden, setLearningTimeHidden] = useState(false);
+	const [learningTimeHovered, setLearningTimeHovered] = useState(false);
+	const [learningTimeFocused, setLearningTimeFocused] = useState(false);
+	const learningTimePointerFocus = useRef(false);
+	const learningTimeActive = learningTimeHovered || learningTimeFocused;
+	useEffect(() => { setLearningTimeHidden(readLearningTimeHidden()); }, []);
+	const markLearningTimePointerFocus = useCallback(() => {
+		learningTimePointerFocus.current = true;
+		setLearningTimeFocused(false);
+	}, []);
+	const toggleLearningTime = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
+		learningTimePointerFocus.current = false;
+		if (event.detail > 0) setLearningTimeFocused(false);
+		writeLearningTimeHidden(!learningTimeHidden);
+		setLearningTimeHidden(!learningTimeHidden);
+	}, [learningTimeHidden]);
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
 	const modelChanged = useCallback((model: string | undefined) => {
 		setSelectedModel(model);
@@ -204,7 +232,30 @@ export function StatsBar({
 			    meter expand into the row's free width; justify-center keeps the
 			    lone idle mic button visually centered. */}
 			{learningMinutes !== undefined && (
-				<span data-testid="learning-minutes" className="shrink-0 tabular-nums text-muted-foreground">{`${learningMinutes} min`}</span>
+				<button
+					type="button"
+					data-testid="learning-minutes"
+					aria-label={learningTimeHidden ? "Learning time hidden, click to show" : `Learning time ${learningMinutes} min, click to hide`}
+					onClick={toggleLearningTime}
+					onPointerDown={markLearningTimePointerFocus}
+					onMouseDown={markLearningTimePointerFocus}
+					onMouseEnter={() => setLearningTimeHovered(true)}
+					onMouseLeave={() => setLearningTimeHovered(false)}
+					onFocus={(event: ReactFocusEvent<HTMLButtonElement>) => {
+						const fromPointer = learningTimePointerFocus.current;
+						learningTimePointerFocus.current = false;
+						setLearningTimeFocused(!fromPointer && isFocusVisibleTarget(event.currentTarget));
+					}}
+					onBlur={() => {
+						learningTimePointerFocus.current = false;
+						setLearningTimeFocused(false);
+					}}
+					className="flex min-w-12 shrink-0 items-center justify-start tabular-nums text-muted-foreground transition-colors hover:text-foreground"
+				>
+					{learningTimeActive
+						? (learningTimeHidden ? "Show" : "Hide")
+						: learningTimeHidden ? <ClockIcon className="size-3.5" /> : `${learningMinutes} min`}
+				</button>
 			)}
 			{dictationSlot && (
 				<div className="flex min-w-0 flex-1 items-center justify-center">{dictationSlot}</div>

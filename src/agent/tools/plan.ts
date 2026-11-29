@@ -5,6 +5,7 @@ import type { PlanToolResult, PlanTree } from "../../core/contracts.ts";
 import type { ChatStore } from "../../core/ports.ts";
 import type { LhMessage } from "../../core/native-messages.ts";
 import { createTree, PlanTreeError } from "../../core/plan-tree.ts";
+import { currentPassMessages } from "../../core/passes.ts";
 import { finishedUnitIds, teachTags, unitIndexOf } from "../../core/units.ts";
 import { parseMermaidPlan } from "./mermaid-plan.ts";
 
@@ -67,7 +68,8 @@ const planInitInput = Type.Object({
 
 /** Rewrite guards (plan 001 part 2): finished units are frozen, and taught
  *  nodes never sit past the current unit. Null when the rewrite is fine. */
-function rewriteGuardProblem(oldTree: PlanTree | undefined, next: PlanTree, messages: readonly LhMessage[]): string | null {
+function rewriteGuardProblem(oldTree: PlanTree | undefined, next: PlanTree, allMessages: readonly LhMessage[]): string | null {
+	const messages = currentPassMessages(allMessages);
 	const finished = finishedUnitIds(messages);
 	for (const [i, id] of finished.entries()) {
 		const nextUnit = next.units?.[i];

@@ -39,10 +39,12 @@ import {
 	concludedByDismissalPair,
 	isSideQuestionMarker,
 	danglingQuestionOf,
+	hasUnresolvedQuestion,
 	newAnswerResult,
 	newBreakEndedMessage,
 	newBreakNoteMessage,
 	newBreakSkippedMessage,
+	newBreakTakenMessage,
 	newNextMessage,
 	newProblemDismissedMarker,
 	newThinkingMessage,
@@ -54,6 +56,8 @@ import {
 } from "./native-messages.ts";
 import { breakState, breakTimings } from "./breaks.ts";
 import { BREAK_DEFAULTS } from "./settings.ts";
+import { newPassStartMessage, passOfferState } from "./passes.ts";
+import { phaseAt3Lh } from "./phases.ts";
 import { QUESTION_TOOLS, toolQuestionKind } from "./pending.ts";
 import { isPluginQuestionJson, type JsonValue, type PluginQuestionOccurrence } from "./plugin-questions.ts";
 import { preparePluginProblemSubmissionImages, type PluginProblemSubmissionImages } from "./plugin-submissions.ts";
@@ -85,10 +89,15 @@ export type ChatInput =
 	| { type: "next" }
 	/** Resume after a taken break (plan 002 part 4). */
 	| { type: "break-continue"; toolCallId: string }
+	/** Start a break and compose the return turn (plan 027 part 1). */
+	| { type: "break-take"; toolCallId: string }
 	/** Skip of a one-more-question break offer (plan 011 part 2): the marker plus the teacher's note. */
 	| { type: "break-skip-one-more"; toolCallId: string }
 	/** Retry the latest effect-free teacher reply (plan 006 part 1). */
-	| { type: "retry-reply" };
+	| { type: "retry-reply" }
+	/** Start an overview or detail pass (plan 024 part 4). */
+	| { type: "pass-start"; pass: "overview" }
+	| { type: "pass-start"; pass: "detail"; toolCallId: string };
 
 /** A wake-pipeline steer delivery — same turn composition, server-origin.
  *  Wave C (2026-09-26): the idle wake carries EVERY queued marker as its
@@ -299,13 +308,24 @@ export function parseChatInput(input: unknown): ChatInput {
 		case "break-continue":
 			if (typeof i.toolCallId !== "string" || !i.toolCallId) throw new ChatInputError("break-continue input requires toolCallId");
 			return { type: "break-continue", toolCallId: i.toolCallId };
+		case "break-take":
+			if (typeof i.toolCallId !== "string" || !i.toolCallId) throw new ChatInputError("break-take input requires toolCallId");
+			return { type: "break-take", toolCallId: i.toolCallId };
 		case "break-skip-one-more":
 			if (typeof i.toolCallId !== "string" || !i.toolCallId) throw new ChatInputError("break-skip-one-more input requires toolCallId");
 			return { type: "break-skip-one-more", toolCallId: i.toolCallId };
+		case "pass-start":
+			if (i.pass === "overview") return { type: "pass-start", pass: "overview" };
+			if (i.pass !== "detail") throw new ChatInputError("pass-start input requires pass overview or detail");
+			if (typeof i.toolCallId !== "string" || !i.toolCallId) throw new ChatInputError("pass-start detail input requires toolCallId");
+			return { type: "pass-start", pass: "detail", toolCallId: i.toolCallId };
 		default:
 			throw new ChatInputError(`unknown input type: ${String(i.type)}`);
 	}
 }
+
+const BREAK_RETURN_NOTE_TEXT =
+	"[Session note] The learner has just started a break. Write what they will read when they come back: re-orient them in one line (where we are, what's next), then continue teaching. Don't mention the break or its length.";
 
 const ONE_MORE_QUESTION_NOTE_TEXT =
 	'[Session note] The learner wants to answer the one remaining question of this node before the break. Pose it now. After their answer, give one line of feedback and suggest the break (requestedBy "window").';
@@ -398,6 +418,16 @@ export function inputAppends(
 				_now,
 			)];
 		}
+		case "break-take": {
+			const latest = breakState(record.messages, record.sideChats, breakTimings(breaks), breaks.enabled, _now).latest;
+			if (!latest || latest.outcome !== "pending" || latest.toolCallId !== input.toolCallId) {
+				throw new ChatInputError("No break offer is open.");
+			}
+			return [
+				newBreakTakenMessage(input.toolCallId, breaks.lengthMinutes, _now),
+				newBreakNoteMessage("return", BREAK_RETURN_NOTE_TEXT, undefined, _now),
+			];
+		}
 		case "break-skip-one-more": {
 			const latest = breakState(record.messages, record.sideChats, breakTimings(breaks), breaks.enabled, _now).latest;
 			if (!latest || latest.outcome !== "pending" || latest.toolCallId !== input.toolCallId || !isOneMoreQuestionOffer(record.messages, input.toolCallId)) {
@@ -412,6 +442,18 @@ export function inputAppends(
 			// The server replaces the reply itself (a later plan 006 part);
 			// it appends nothing here.
 			return [];
+		case "pass-start": {
+			const offer = passOfferState(record.messages);
+			if (input.pass === "detail") {
+				if (!offer || offer.toolCallId !== input.toolCallId) throw new ChatInputError("No detail-pass offer is open.");
+				return [newPassStartMessage("detail", _now)];
+			}
+			if (record.kind === "practice") throw new ChatInputError("An overview pass is a teaching-session affordance.");
+			if (phaseAt3Lh(record.messages) !== "teach") throw new ChatInputError("An overview pass starts in the teaching phase.");
+			if (hasUnresolvedQuestion(record.messages)) throw new ChatInputError("Answer the pending question first.");
+			if (offer) throw new ChatInputError("Answer the open detail-pass offer first.");
+			return [newPassStartMessage("overview", _now)];
+		}
 	}
 }
 
@@ -466,7 +508,7 @@ export function questionRecoveryAppends(
 export function failedResponseAtEnd(messages: readonly LhMessage[]): Extract<LhMessage, { role: "assistant" }> | undefined {
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const m = messages[i]!;
-		if (m.role === "custom" && (m.customType === "plan-block" || m.customType === "compaction" || m.customType === "lesson-record" || m.customType === "units-note" || m.customType === "break-note" || m.customType === "course-files" || m.customType === "course-method" || m.customType === "course-update" || m.customType === "exam-pattern" || m.customType === "reference" || isSideQuestionMarker(m))) continue;
+		if (m.role === "custom" && (m.customType === "plan-block" || m.customType === "compaction" || m.customType === "compaction-skipped" || m.customType === "lesson-record" || m.customType === "units-note" || m.customType === "break-note" || m.customType === "course-files" || m.customType === "course-method" || m.customType === "course-update" || m.customType === "exam-pattern" || m.customType === "exam-focus" ||m.customType === "reference" || m.customType === "pass-start" || m.customType === "pass-stayed" || isSideQuestionMarker(m))) continue;
 		return m.role === "assistant" && m.stopReason === "error" ? m : undefined;
 	}
 	return undefined;
@@ -534,7 +576,7 @@ export function isQuestionTool(name: string): boolean {
  *  questions for the learner) can be retried. */
 export const REPLY_RETRY_READ_ONLY_TOOLS = ["find", "find_candidates", "grep", "list_propositions", "list_sessions", "ls", "pdf", "pdf_extract", "pdf_info", "pdf_search", "read", "show_image", "web_fetch", "web_fetch_pdf", "web_search"] as const;
 
-const REPLY_RETRY_SKIPPED_NOTES = ["break-note", "graph-context", "units-note", "course-files", "course-method", "course-update", "exam-pattern", "reference"];
+const REPLY_RETRY_SKIPPED_NOTES = ["break-note", "graph-context", "units-note", "course-files", "course-method", "course-update", "exam-pattern", "exam-focus", "reference", "compaction-skipped", "pass-start", "pass-stayed"];
 
 /** Ids of the latest teacher reply when it can be retried (plan 006 part 1),
  *  in record order; null when it cannot. */

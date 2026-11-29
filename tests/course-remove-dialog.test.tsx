@@ -345,7 +345,7 @@ describe("CourseFileDetailsDialog remove", () => {
 		h.emitEvent("course-material-changed", { chatId: "chat-1" });
 		await flush();
 
-		assert.equal(h.doc.querySelector('[data-testid="session-course-files"]'), null, "Files (n) row hides when last file is removed");
+		assert.equal(h.doc.body.textContent?.includes("Files ("), false, "Files (n) row hides when last file is removed");
 	});
 
 	// plan 014 part 2: On DELETE failure the confirmation stays and shows Could not remove the file. Try again.

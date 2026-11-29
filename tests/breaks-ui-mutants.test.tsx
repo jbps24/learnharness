@@ -287,47 +287,14 @@ function settingsMockFetch(options?: {
 }
 
 describe("BreakDivider", () => {
-	it("defaults Take button label to 10 min when lengthMinutes is absent (X-0)", () => {
+	// plan 023 part 1: offered divider renders Short break? and no buttons and no error line
+	it("renders Short break? without buttons or error line when offered", () => {
 		const html = renderToStaticMarkup(
-			<BreakDivider
-				data={{ toolCallId: "brk_1", state: "offered" }}
-				busy={false}
-				onTake={() => {}}
-				onSkip={() => {}}
-			/>,
+			<BreakDivider data={{ toolCallId: "brk_1", state: "offered" }} />,
 		);
-		assert.ok(html.includes("Take 10 min"), html);
-		assert.ok(!html.includes("Take 5 min"), html);
-	});
-
-	// plan 011 part 3: standard offer Skip button reads "Skip" and Take is unchanged
-	it("renders Skip for a standard offered break", () => {
-		const html = renderToStaticMarkup(
-			<BreakDivider
-				data={{ toolCallId: "brk_1", state: "offered" }}
-				busy={false}
-				onTake={() => {}}
-				onSkip={() => {}}
-			/>,
-		);
-		assert.ok(html.includes(">Skip<"), html);
-		assert.ok(!html.includes("Answer it first"), html);
-		assert.ok(html.includes("Take 10 min"), html);
-	});
-
-	// plan 011 part 3: for an offer with oneMoreQuestion, the Skip button reads "Answer it first" (Take unchanged)
-	it("renders Answer it first instead of Skip when oneMoreQuestion is true", () => {
-		const html = renderToStaticMarkup(
-			<BreakDivider
-				data={{ toolCallId: "brk_1", state: "offered", oneMoreQuestion: true }}
-				busy={false}
-				onTake={() => {}}
-				onSkip={() => {}}
-			/>,
-		);
-		assert.ok(html.includes("Answer it first"), html);
-		assert.ok(!html.includes(">Skip<"), html);
-		assert.ok(html.includes("Take 10 min"), html);
+		assert.ok(html.includes("Short break?"), html);
+		assert.ok(!html.includes("<button"), html);
+		assert.ok(!html.includes("break-divider-error"), html);
 	});
 });
 
@@ -429,11 +396,14 @@ describe("Chat break integration", () => {
 			const divider = env.container.querySelector('[data-testid="break-divider"]');
 			assert.ok(divider, "break-divider should render");
 			assert.ok(divider.textContent?.includes("Short break?"), divider.textContent ?? "");
+			assert.equal(divider.querySelectorAll("button").length, 0);
 
-			const buttons = Array.from(divider.querySelectorAll("button")) as HTMLButtonElement[];
+			const dock = env.container.querySelector('[data-testid="break-dock"]');
+			assert.ok(dock, "break-dock should render");
+			const buttons = Array.from(dock.querySelectorAll("button")) as HTMLButtonElement[];
 			assert.equal(buttons.length, 2);
-			assert.equal(buttons[0]!.textContent, "Take 10 min");
-			assert.equal(buttons[1]!.textContent, "Skip");
+			assert.equal(buttons[0]!.textContent, "Take a 10 min break");
+			assert.equal(buttons[1]!.textContent, "Keep going");
 			assert.equal(buttons[0]!.disabled, false);
 			assert.equal(buttons[1]!.disabled, false);
 

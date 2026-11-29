@@ -48,6 +48,7 @@ function makeMemoryChatStore(): ChatStore {
 		updateSideChats: (_id: string, _fn: (t: SideChatThread[]) => SideChatThread[]) => null,
 		getCourseMaterial: () => null,
 		setCourseMaterial: () => {},
+		setTeachingStyle: () => {},
 	};
 }
 

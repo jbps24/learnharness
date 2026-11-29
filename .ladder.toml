@@ -32,6 +32,9 @@ whole_sections = []
 [commands]
 build = []
 format = []                  # the repo has no formatter; ESLint is a gate
+# The last stage of a finished plan (owner, 2026-11-26): build the app and install it to /Applications, run by the
+# ladder once the plan's last part is green. Skips the install (and fails, saying so) while LearnHarness is running.
+after_plan = ["scripts/install-app.sh"]
 
 # Hang guard: any command without a limit of its own (the red and green checks, the gates, the formatter) is killed
 # after 5 min, about twice a full `npm test` (2 min since the tests run in a fresh data folder). Each test has 120 s
@@ -40,6 +43,7 @@ format = []                  # the repo has no formatter; ESLint is a gate
 # --test-force-exit ends a file whose failed test left a timer or socket open (it would keep the process alive).
 [ladder]
 command_timeout = 300
+after_plan_timeout = 3600   # desktop:dist (next build, smokes, electron-builder)
 
 [suites]
 kind = "command"

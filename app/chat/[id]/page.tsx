@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { Chat } from "@/components/chat";
+import { newestAnswerStartId } from "@/components/transcript-rows";
 import { slotsConfigured } from "@/src/core";
 import { compactionInFlight, getChat, isTurnRunning, readSettingsRecord, runningUnit, turnFailure } from "@/src/server";
 
@@ -35,6 +36,7 @@ export default async function ChatPage({
 			// A teacher turn that outlived its client: the remounted view must
 			// attach (busy shimmer + poll), never resurrect the stale record.
 			initiallyInFlight={isTurnRunning(chat.id)}
+			initialAnswerStartId={newestAnswerStartId(chat.messages, chat.turns ?? [])}
 			initiallyCompacting={compactionInFlight(chat.id)}
 			initiallyCompactingUnit={runningUnit(chat.id)}
 		/>

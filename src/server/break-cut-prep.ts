@@ -4,6 +4,7 @@
  * is away; the cut at the move uses it when its span matches.
  */
 
+import { currentPass } from "../core/passes.ts";
 import { currentUnitIndex, newestLessonRecord, atUnitEnd } from "../core/units.ts";
 import { runningUnit, type CompactionDeps } from "./compaction.ts";
 import { computeLessonJudgment, preparedJudgments, spanKeyOf } from "./unit-cut.ts";
@@ -13,7 +14,7 @@ export async function prepareUnitCutDuringBreak(deps: CompactionDeps, chatId: st
 	try {
 		const record = deps.chatStore.getChat(chatId);
 		const tree = record?.tree;
-		if (!record || !tree?.units || !atUnitEnd(tree, record.messages)) return;
+		if (!record || !tree?.units || currentPass(record.messages) === "overview" || !atUnitEnd(tree, record.messages)) return;
 		const messages = record.messages;
 		const cur = currentUnitIndex(tree, messages)! + 1;
 		const k = messages.length;

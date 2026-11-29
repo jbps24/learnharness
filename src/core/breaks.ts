@@ -146,7 +146,8 @@ function replayClock(
 			trigger = "learner";
 		} else if (cause === "learner") {
 			reset = act(m.timestamp, false);
-			trigger = "learner";
+			// The return turn after Take is not learner activity (plan 027): the learner stays away while it runs.
+			trigger = m.role === "custom" && m.customType === "break-taken" ? "automatic" : "learner";
 		} else if (cause === "automatic") {
 			trigger = "automatic";
 		} else if ((m.role === "assistant" || m.role === "toolResult") && trigger === "learner") {
@@ -298,6 +299,17 @@ export function dividerState(
 	return state === "offered" && away ? "skipped" : state;
 }
 
+/** The break offer the dock shows in place of the composer (plan 023): the
+ *  newest marker while it is still offered, the clock does not count it as
+ *  away, and no turn is running. */
+export function openBreakOffer<T extends { state: "offered" | "taken" | "skipped" | "ended" }>(
+	newest: T | undefined,
+	away: boolean,
+	busy: boolean,
+): T | undefined {
+	return newest && dividerState(newest.state, away) === "offered" && !busy ? newest : undefined;
+}
+
 /** Index of the newest `customType` marker's first kept message (0 when none). */
 function keptIndex(messages: readonly LhMessage[], customType: "lesson-record" | "compaction"): number {
 	for (let i = messages.length - 1; i >= 0; i--) {
@@ -373,4 +385,25 @@ export function breakCountdown(
 
 export function learningMinutes(clock: LearningClock): number {
 	return clock.awayMs !== null ? 0 : Math.floor(clock.learningMs / MINUTE_MS);
+}
+
+export type BreakPrepStatus = "preparing" | "ready" | "failed";
+
+export interface BreakPrepFacts {
+	turnRunning: boolean;
+	compactionRunning: boolean;
+	jobsRunning: boolean;
+	wakePending: boolean;
+}
+
+/** A teacher reply (not an error or abort) was written after that break's `break-taken` marker. */
+export function returnTurnWritten(messages: readonly LhMessage[], toolCallId: string): boolean {
+	const takenIdx = messages.findIndex((m) => m.role === "custom" && m.customType === "break-taken" && (m.details as { toolCallId?: unknown } | null)?.toolCallId === toolCallId);
+	if (takenIdx === -1) return false;
+	return messages.slice(takenIdx + 1).some((m) => m.role === "assistant" && m.stopReason !== "error" && m.stopReason !== "aborted");
+}
+
+export function breakPrepStatus(messages: readonly LhMessage[], toolCallId: string, facts: BreakPrepFacts): BreakPrepStatus {
+	if (facts.turnRunning || facts.compactionRunning || facts.jobsRunning || facts.wakePending) return "preparing";
+	return returnTurnWritten(messages, toolCallId) ? "ready" : "failed";
 }
