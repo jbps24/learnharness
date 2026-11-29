@@ -73,4 +73,5 @@ Tests:
 
 ## Status per part
 
-- Part 1: not run.
+- Part 1: **green** 2026-11-29 (build-review/20261129-180250-033-part-1, full, 2 rounds). Ruling: the cut-runner test subscribed to events with the wrong `subscribe` signature (test wrong, fixed). Checked on the real lesson record: `recapCutIndex` = the first u6 tag (`dpcm`, msg_mx1yqbc0_9cf00dda), forward cut not due. Open: only the newest run of 2+ tags counts (record u6, tags `u4 u4 u6 u6` → no cut, as the post-turn kick normally cuts the u4 run first); a run starting at the kept message itself does not qualify (no re-fire).
+- after_plan: built, not installed (LearnHarness was running).

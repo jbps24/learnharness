@@ -91,3 +91,37 @@ export function atUnitEnd(tree: PlanTree, messages: readonly LhMessage[]): boole
 	const statuses = derivePlanStatusesLh(tree, messages);
 	return tree.units[cur]!.nodeIds.every((id) => statuses.current === id || statuses.visited.has(id));
 }
+
+/** Message index of the newest run of two or more consecutive teach tags in one unit (the focus unit's run)
+ *  whose first tag lies after the newest record's kept message and whose unit differs from the record's
+ *  current unit (with no record: from the pass's first run); -1 when none. */
+export function recapCutIndex(tree: PlanTree, messages: readonly LhMessage[]): number {
+	if (!tree.units) return -1;
+	const pass = currentPassMessages(messages);
+	const offset = messages.length - pass.length;
+	const tags: { unit: string; messageIndex: number }[] = [];
+	for (const tag of teachTags(pass)) {
+		const index = unitIndexOf(tree, tag.nodeId);
+		if (index !== null) tags.push({ unit: tree.units[index]!.id, messageIndex: tag.messageIndex });
+	}
+	const runs: { unit: string; length: number; messageIndex: number }[] = [];
+	for (const tag of tags) {
+		const last = runs[runs.length - 1];
+		if (last && last.unit === tag.unit) last.length++;
+		else runs.push({ unit: tag.unit, length: 1, messageIndex: tag.messageIndex });
+	}
+	const newest = runs.findLast((run) => run.length >= 2);
+	if (!newest) return -1;
+	const record = newestLessonRecord(pass);
+	let baseline = runs[0]!.unit;
+	if (record) {
+		const kept = pass.findIndex((m) => (m as { id?: string }).id === record.details.firstKeptMessageId);
+		if (newest.messageIndex <= kept) return -1;
+		baseline = record.details.currentUnitId;
+	}
+	return newest.unit !== baseline ? offset + newest.messageIndex : -1;
+}
+
+export function recapCutDue(tree: PlanTree, messages: readonly LhMessage[]): boolean {
+	return currentPass(messages) !== "overview" && recapCutIndex(tree, messages) >= 0;
+}

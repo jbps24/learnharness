@@ -26,7 +26,7 @@ import {
 } from "../core/lesson-record.ts";
 import { newMessageId } from "../core/native-messages.ts";
 import { currentPassMessages } from "../core/passes.ts";
-import { currentUnitIndex, newestLessonRecord, passCutIndex, teachTags, unitCutDue, unitIndexOf } from "../core/units.ts";
+import { currentUnitIndex, newestLessonRecord, passCutIndex, recapCutDue, recapCutIndex, teachTags, unitCutDue, unitIndexOf } from "../core/units.ts";
 import { projectedContextTokens, setRunningUnit, subagentSummarizer, type CompactionDeps } from "./compaction.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
 
@@ -61,12 +61,13 @@ export function spanKeyOf(
 }
 
 /** The span and facts a cut into unit `cur` works from. */
-function cutInputs(tree: PlanTree, messages: readonly LhMessage[], cur: number | null, k: number) {
+function cutInputs(tree: PlanTree, messages: readonly LhMessage[], cur: number | null, k: number, recap = false) {
 	const units = tree.units ?? [];
-	// A pass cut (cur null) restarts at the first unit with nothing finished.
-	const finished = cur === null ? [] : units.slice(0, cur).map((u) => u.id);
-	const currentUnitId = units[cur ?? 0]?.id ?? "";
 	const previousRecord = newestLessonRecord(messages);
+	// A pass cut (cur null) restarts at the first unit with nothing finished.
+	// A recap cut keeps the previous record's finished units; cur is the focus unit.
+	const finished = recap ? [...(previousRecord?.details.finishedUnitIds ?? [])] : cur === null ? [] : units.slice(0, cur).map((u) => u.id);
+	const currentUnitId = units[cur ?? 0]?.id ?? "";
 	const s = previousRecord ? Math.max(0, messages.findIndex((m) => m.id === previousRecord.details.firstKeptMessageId)) : 0;
 	const taughtIds = [...new Set(teachTags(messages).filter((tag) => tag.messageIndex >= s && tag.messageIndex < k).map((tag) => tag.nodeId))];
 	const previousJudgment = previousRecord?.details.judgment ?? null;
@@ -84,8 +85,9 @@ function fitJudgmentPrompt(
 	tree: PlanTree,
 	cur: number | null,
 	k: number,
+	recap = false,
 ): { prompt: string; taughtIds: string[]; previousJudgment: LessonJudgment | null } | "failed" {
-	const { s, taughtIds, previousJudgment, facts } = cutInputs(tree, messages, cur, k);
+	const { s, taughtIds, previousJudgment, facts } = cutInputs(tree, messages, cur, k, recap);
 	const promptFor = (spanText: string) => buildLessonRecordPrompt({ taughtIds, facts, previous: previousJudgment, spanText });
 
 	let prompt = promptFor(serializeForSummary(withoutMarkers(messages.slice(s, k))));
@@ -161,7 +163,15 @@ export async function runUnitCut(
 
 	let cur: number | null = null;
 	let k = passCutIndex(messages);
-	if (k < 0) {
+	let recap = false;
+	if (k < 0 && tree.units && !unitCutDue(tree, messages) && recapCutDue(tree, messages)) {
+		// Recap cut: the boundary is the focus run's first tag; its unit is the focus unit.
+		recap = true;
+		k = recapCutIndex(tree, messages);
+		const tag = teachTags(messages).find((t) => t.messageIndex === k);
+		cur = tag ? unitIndexOf(tree, tag.nodeId) : null;
+		if (cur === null) return "skipped";
+	} else if (k < 0) {
 		if (!tree.units || !unitCutDue(tree, messages)) return "skipped";
 		cur = currentUnitIndex(tree, messages)!;
 		// The boundary: the earliest teach tag whose node is in the current unit.
@@ -171,7 +181,7 @@ export async function runUnitCut(
 		if (!firstTag) return "skipped";
 		k = messages.length - passMessages.length + firstTag.messageIndex;
 	}
-	const { finished, currentUnitId, previousRecord, s, facts } = cutInputs(tree, messages, cur, k);
+	const { finished, currentUnitId, previousRecord, s, facts } = cutInputs(tree, messages, cur, k, recap);
 
 	// A prepared judgment is used only when its span is the real one; any other entry is dropped.
 	const prepared = preparedJudgments.get(chatId);
@@ -179,7 +189,7 @@ export async function runUnitCut(
 	const reusable = prepared && prepared.spanKey === spanKeyOf(messages, s, k, previousRecord?.id) ? prepared : null;
 
 	// Check prompt fit before signalling a running cut so a no-fit bailout emits no status event.
-	const fitted = reusable ? null : fitJudgmentPrompt(deps, chatId, messages, tree, cur, k);
+	const fitted = reusable ? null : fitJudgmentPrompt(deps, chatId, messages, tree, cur, k, recap);
 	if (fitted === "failed") return "failed";
 
 	setRunningUnit(chatId, (cur ?? 0) + 1);
