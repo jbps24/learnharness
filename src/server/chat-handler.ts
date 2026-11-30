@@ -692,7 +692,7 @@ export async function handleChatInput(
 			includeReasoning: effective.compaction.includeReasoning,
 			thresholdTokens,
 			systemPromptTokens,
-			requestOverLimit: antigravityRequestTrigger(conversationEngine.model.provider, instructions, antigravityResume),
+			requestOverLimit: antigravityRequestTrigger(conversationEngine.model.provider, instructions, antigravityResume && { ...antigravityResume, needsNewMessage: true }),
 			keptTail: antigravityKeptTail(conversationEngine.model.provider, instructions, antigravityResume),
 			summaryRequestFits: antigravitySummaryFit(compactionEngine.model.provider),
 			projectMessages: (current) => {
@@ -717,8 +717,7 @@ export async function handleChatInput(
 					const after = [...current.messages, ...next];
 					if (hasUnresolvedQuestion(after)) return current.messages;
 					const updates = sideConversationEntries({ messages: current.messages, sideChats: sideContext.snapshot(chatId) }, after);
-					if (!updates.length) return current.messages;
-					const projected = [...current.messages, ...(input.type === "answer" || input.type === "retry-question" ? [...next, ...updates] : [...updates, ...next])];
+										const projected = [...current.messages, ...(input.type === "answer" || input.type === "retry-question" ? [...next, ...updates] : [...updates, ...next])];
 					const omitted = input.type === "retry" ? retryDrops(current.messages)
 						: input.type === "retry-reply" ? new Set(retryableReply(current.messages) ?? [])
 						: new Set<string>();

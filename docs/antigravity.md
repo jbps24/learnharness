@@ -54,7 +54,10 @@ next request. This preserves quizzes, plans, graph operations, and background
 work without granting the CLI direct shell, web, file-write, or MCP execution.
 An unusable run is retried once on Claude Sonnet 5.5. A run is unusable when it
 has no structured result, or when its prose or its envelope text writes
-transcript lines such as `[tool call …]`.
+transcript lines such as `[tool call …]`. A retry whose full replay is over
+192 KB leaves out the oldest messages (after the leading context, an assistant
+message's tool calls together with their results) until it fits, and writes no
+link; if it cannot fit even then, the turn ends with the too-large error.
 
 Responses appear when the structured result completes; token-by-token prose
 streaming is not supported in this adapter. Supplied images are written to private

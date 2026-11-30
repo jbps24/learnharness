@@ -377,7 +377,58 @@ export function condenseLessonRecordPlan(text: string): string {
 		out.push(line);
 	}
 	flush();
-	return out.join("\n");
+	return condensePerNodeSection(out).join("\n");
+}
+
+/**
+ * Nodes outside the record's current unit keep their heading and open points
+ * only. The current unit is read from the "Current unit:" line; when it or its
+ * plan heading is not found, the lines are returned unchanged. Idempotent.
+ */
+function condensePerNodeSection(lines: string[]): string[] {
+	const labelLine = lines.find((l) => l.startsWith("Current unit:"));
+	const label = labelLine ? labelLine.slice("Current unit:".length).trim() : "";
+	if (!/^Unit \d+ · \S/.test(label)) return lines;
+	const planAt = lines.indexOf("## Plan");
+	if (planAt === -1) return lines;
+	const current = new Set<string>();
+	let found = false;
+	for (let i = planAt + 1; i < lines.length; i++) {
+		const line = lines[i]!;
+		if (line.startsWith("## ")) break;
+		if (line.startsWith("Unit ")) {
+			if (found) break;
+			found = line.startsWith(`${label} (`);
+			continue;
+		}
+		if (!found) continue;
+		const m = /^- \[[a-z]+\] .* \(([^()]+)\)$/.exec(line);
+		if (m) current.add(m[1]!);
+	}
+	if (!found) return lines;
+	const start = lines.indexOf("## The learner, per node");
+	if (start === -1) return lines;
+	const out = lines.slice(0, start + 1);
+	let keep = true;
+	let dropping = false;
+	for (let i = start + 1; i < lines.length; i++) {
+		const line = lines[i]!;
+		if (line.startsWith("## ")) {
+			out.push(...lines.slice(i));
+			return out;
+		}
+		if (line.startsWith("### ")) {
+			const heading = line.slice(4);
+			const id = /\(([^()]+)\)$/.exec(heading)?.[1];
+			keep = !heading.startsWith("(") && id !== undefined && current.has(id);
+			dropping = !keep;
+			out.push(line);
+			continue;
+		}
+		if (dropping && line.startsWith("Open points:")) dropping = false;
+		if (!dropping) out.push(line);
+	}
+	return out;
 }
 
 /** The marker content: header, the computed facts verbatim, then the judgment. */

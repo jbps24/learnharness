@@ -164,7 +164,8 @@ Tests: a new `tests/agy-retry-trimmed.test.ts`, using new helpers only (a fake `
 
 ## Status per part
 
-- Part 1: not run.
-- Part 2: not run.
-- Part 3: not run.
-- Part 4: not run.
+- Part 1: **green** 2026-11-29 (build-review/20261129-220804-035-part-1, light, 1 round).
+- Part 2: **green** 2026-11-29 (build-review/20261129-221135-035-part-2, 1 round). Rulings: the unit scan stops at the next `Unit` heading (code wrong, fixed); the byte-budget test's fixed bytes 8 → 10 KB (test wrong).
+- Part 3: **green** 2026-11-30 (build-review/20261130-081835-035-part-3, resumed with `ladder run` from the stopped run, 3 rounds + ruling). Ruling: the locked lines of `tests/agy-gate-agrees.test.ts` changed in round 3 are kept (`NODE_ENV` set via a typed cast; the no-side-updates history below 160 KB so the test can fail).
+- Part 4: **green** 2026-11-30 (build-review/20261130-084308-035-part-4, 3 rounds). Ruling: an omitted exchange takes all non-assistant messages up to the next assistant message (code wrong, fixed).
+- after_plan: build ok; install refused while LearnHarness was running (2026-11-30).

@@ -186,7 +186,8 @@ export function createAntigravityStream(run: RunAntigravity = (binary, args, opt
 					return so && typeof so === "object" && typeof (so as { text?: unknown }).text === "string" ? (so as { text: string }).text : undefined;
 				};
 				const unusable = (e: Record<string, unknown>) => e.structured_output == null || inventedTurns(e.response) || inventedTurns(envelopeText(e));
-				let final = await attempt(argsFor(model.id, effort, first.images, resumeFrom?.conversationId), first.prompt);
+				let trimmedRetry = false;
+					let final = await attempt(argsFor(model.id, effort, first.images, resumeFrom?.conversationId), first.prompt);
 				const firstRun = final;
 				// A run is unusable for three reasons: Gemini sometimes writes its answer
 				// as prose and never calls agy's finish tool (worst when the prose runs
@@ -199,13 +200,34 @@ export function createAntigravityStream(run: RunAntigravity = (binary, args, opt
 				if (unusable(final.result)) {
 					if (ownedChat) deleteLink(ownedChat);
 					if (options.signal?.aborted) throw new Error("Request was aborted");
-					const replay = await stage(buildAntigravityPrompt(input, imagePath));
+					let built = buildAntigravityPrompt(input, imagePath);
+						// Over the cap: leave out the oldest messages after the leading context
+						// (everything before the first assistant message), an assistant message
+						// together with its tool results, until the prompt fits.
+						if (Buffer.byteLength(built.prompt) > AGY_MAX_INPUT_BYTES) {
+							trimmedRetry = true;
+							let start = conversation.findIndex((m) => m.role === "assistant");
+							if (start === -1) start = conversation.length;
+							const leading = conversation.slice(0, start);
+							// The newest message (or trailing tool call with its results) always stays.
+							while (start < conversation.length - 1) {
+								let next = start + 1;
+								while (next < conversation.length - 1 && conversation[next]!.role !== "assistant") next++;
+								if (conversation[next]!.role === "toolResult") break;
+								start = next;
+								const trimmed = toClaudeInput([...leading, ...conversation.slice(start)]);
+								built = buildAntigravityPrompt({ ...trimmed, systemPrompt: input.systemPrompt, tools: input.tools }, imagePath);
+								if (Buffer.byteLength(built.prompt) <= AGY_MAX_INPUT_BYTES) break;
+							}
+						}
+						const replay = await stage(built);
 					final = await attempt(argsFor(ANTIGRAVITY_FALLBACK_MODEL, fallbackEffort, replay.images), replay.prompt);
 					if (unusable(final.result)) throw new Error(ANTIGRAVITY_NO_ANSWER);
 					message.model = ANTIGRAVITY_FALLBACK_MODEL;
 				}
 				const actions = parseActions(final.result.structured_output, input.tools);
-				if (ownedChat) {
+				// A trimmed retry's agy conversation holds less than the fingerprint claims: no link.
+				if (ownedChat && !trimmedRetry) {
 					const conversationId = final.conversationId ?? (final === firstRun ? resumeFrom?.conversationId : undefined);
 					if (conversationId) writeLink(ownedChat, { conversationId, fingerprint: fingerprint(input.systemPrompt, input.tools, conversation), model: message.model, messageCount: conversation.length });
 				}
