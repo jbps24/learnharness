@@ -54,7 +54,7 @@ The stretch of a teaching lesson in which a break is due: the app opens it when 
 _Avoid_: Break timer, pause window
 
 **Break suggestion**:
-The teacher's offer of a short break, made in the next teacher turn once a break window is open, mid-node included, or at any time the learner asks for a break. It is never forced. Once the teacher's turn ends, the offer shows as a break card in place of the composer.
+The teacher's offer of a short break, made in the next teacher turn once a break window is open, mid-node included, or at any time the learner asks for a break. It is never forced. Once the teacher's turn ends, the offer shows as a break card in place of the composer. Keep going lets the teacher carry on at once, without mentioning the break.
 _Avoid_: Forced pause, break prompt
 
 **One-more-question offer**:

@@ -151,8 +151,8 @@ describe("break one-more-question skip", () => {
 		}
 	});
 
-	// plan 011 part 2: a plain skip stays UI-only and starts no turn
-	it("plain skip appends break-skipped without oneMoreQuestion and starts no turn", async () => {
+	// plan 036 part 1: a plain skip appends break-skipped without oneMoreQuestion and starts one teacher turn with a keep-going break-note
+	it("plain skip appends break-skipped without oneMoreQuestion and starts one teacher turn with keep-going break-note", async () => {
 		const { piModels } = await import("../src/agent/models.ts");
 		const faux = createFauxCore({ tokenSize: { min: 64, max: 64 } });
 		const baseModel = faux.getModel();
@@ -163,6 +163,7 @@ describe("break one-more-question skip", () => {
 			calls++;
 			return faux.streamSimple(baseModel, context, options);
 		};
+		faux.setResponses([fauxAssistantMessage("Continuing the lesson.")]);
 		piModels().setProvider(
 			createProvider({
 				id: providerId,
@@ -181,21 +182,33 @@ describe("break one-more-question skip", () => {
 			const res = await postBreak(chat.id, { input: { type: "skip", toolCallId: "call_plain" } });
 			assert.equal(res.status, 200);
 			assert.deepEqual(await res.json(), { ok: true });
-			await new Promise((r) => setTimeout(r, 30));
+			const deadline = Date.now() + 2000;
+			while ((calls === 0 || isTurnRunning(chat.id)) && Date.now() < deadline) {
+				await new Promise((r) => setTimeout(r, 10));
+			}
 
-			assert.equal(calls, 0);
+			assert.equal(calls, 1);
 			const saved = stores.chatStore.getChat(chat.id)!;
 			const skipped = saved.messages.filter((m): m is LhMarkerMessage => m.role === "custom" && m.customType === "break-skipped");
 			assert.equal(skipped.length, 1);
 			assert.deepEqual(skipped[0]!.details, { toolCallId: "call_plain" });
-			assert.equal(saved.messages.some((m) => m.role === "custom" && m.customType === "break-note"), false);
+			const keepGoingNotes = saved.messages.filter(
+				(m): m is LhMarkerMessage =>
+					m.role === "custom" && m.customType === "break-note" && (m.details as { kind?: unknown } | null)?.kind === "keep-going",
+			);
+			const omqNotes = saved.messages.filter(
+				(m): m is LhMarkerMessage =>
+					m.role === "custom" && m.customType === "break-note" && (m.details as { kind?: unknown } | null)?.kind === "one-more-question",
+			);
+			assert.equal(keepGoingNotes.length, 1);
+			assert.equal(omqNotes.length, 0);
 		} finally {
 			piModels().deleteProvider(providerId);
 		}
 	});
 
-	// plan 011 part 2: a plain skip stays UI-only, also when the offer's details carry oneMoreQuestion: false
-	it("skip of an offer with oneMoreQuestion false is a plain skip and starts no turn", async () => {
+	// plan 036 part 1: an offer with oneMoreQuestion: false is a plain skip and starts one teacher turn with a keep-going break-note
+	it("skip of an offer with oneMoreQuestion false is a plain skip and starts one teacher turn with keep-going break-note", async () => {
 		const { piModels } = await import("../src/agent/models.ts");
 		const faux = createFauxCore({ tokenSize: { min: 64, max: 64 } });
 		const baseModel = faux.getModel();
@@ -206,6 +219,7 @@ describe("break one-more-question skip", () => {
 			calls++;
 			return faux.streamSimple(baseModel, context, options);
 		};
+		faux.setResponses([fauxAssistantMessage("Continuing the lesson.")]);
 		piModels().setProvider(
 			createProvider({
 				id: providerId,
@@ -223,14 +237,26 @@ describe("break one-more-question skip", () => {
 
 			const res = await postBreak(chat.id, { input: { type: "skip", toolCallId: "call_false" } });
 			assert.equal(res.status, 200);
-			await new Promise((r) => setTimeout(r, 30));
+			const deadline = Date.now() + 2000;
+			while ((calls === 0 || isTurnRunning(chat.id)) && Date.now() < deadline) {
+				await new Promise((r) => setTimeout(r, 10));
+			}
 
-			assert.equal(calls, 0);
+			assert.equal(calls, 1);
 			const saved = stores.chatStore.getChat(chat.id)!;
 			const skipped = saved.messages.filter((m): m is LhMarkerMessage => m.role === "custom" && m.customType === "break-skipped");
 			assert.equal(skipped.length, 1);
 			assert.notEqual((skipped[0]!.details as { oneMoreQuestion?: unknown }).oneMoreQuestion, true);
-			assert.equal(saved.messages.some((m) => m.role === "custom" && m.customType === "break-note"), false);
+			const keepGoingNotes = saved.messages.filter(
+				(m): m is LhMarkerMessage =>
+					m.role === "custom" && m.customType === "break-note" && (m.details as { kind?: unknown } | null)?.kind === "keep-going",
+			);
+			const omqNotes = saved.messages.filter(
+				(m): m is LhMarkerMessage =>
+					m.role === "custom" && m.customType === "break-note" && (m.details as { kind?: unknown } | null)?.kind === "one-more-question",
+			);
+			assert.equal(keepGoingNotes.length, 1);
+			assert.equal(omqNotes.length, 0);
 		} finally {
 			piModels().deleteProvider(providerId);
 		}

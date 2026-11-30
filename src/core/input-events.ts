@@ -91,6 +91,8 @@ export type ChatInput =
 	| { type: "break-continue"; toolCallId: string }
 	/** Start a break and compose the return turn (plan 027 part 1). */
 	| { type: "break-take"; toolCallId: string }
+	/** Skip of a plain break offer (plan 036 part 1): the marker plus the keep-going note. */
+	| { type: "break-skip"; toolCallId: string }
 	/** Skip of a one-more-question break offer (plan 011 part 2): the marker plus the teacher's note. */
 	| { type: "break-skip-one-more"; toolCallId: string }
 	/** Retry the latest effect-free teacher reply (plan 006 part 1). */
@@ -311,6 +313,9 @@ export function parseChatInput(input: unknown): ChatInput {
 		case "break-take":
 			if (typeof i.toolCallId !== "string" || !i.toolCallId) throw new ChatInputError("break-take input requires toolCallId");
 			return { type: "break-take", toolCallId: i.toolCallId };
+		case "break-skip":
+			if (typeof i.toolCallId !== "string" || !i.toolCallId) throw new ChatInputError("break-skip input requires toolCallId");
+			return { type: "break-skip", toolCallId: i.toolCallId };
 		case "break-skip-one-more":
 			if (typeof i.toolCallId !== "string" || !i.toolCallId) throw new ChatInputError("break-skip-one-more input requires toolCallId");
 			return { type: "break-skip-one-more", toolCallId: i.toolCallId };
@@ -329,6 +334,8 @@ const BREAK_RETURN_NOTE_TEXT =
 
 const ONE_MORE_QUESTION_NOTE_TEXT =
 	'[Session note] The learner wants to answer the one remaining question of this node before the break. Pose it now. After their answer, give one line of feedback and suggest the break (requestedBy "window").';
+
+export const KEEP_GOING_NOTE_TEXT = "[Session note] The learner chose to keep going instead of taking the break. Continue teaching from where you stopped. Don't mention the break.";
 
 /** Whether the suggest_break call carried oneMoreQuestion: true. */
 export function isOneMoreQuestionOffer(messages: readonly LhMessage[], toolCallId: string): boolean {
@@ -426,6 +433,16 @@ export function inputAppends(
 			return [
 				newBreakTakenMessage(input.toolCallId, breaks.lengthMinutes, _now),
 				newBreakNoteMessage("return", BREAK_RETURN_NOTE_TEXT, undefined, _now),
+			];
+		}
+		case "break-skip": {
+			const latest = breakState(record.messages, record.sideChats, breakTimings(breaks), breaks.enabled, _now).latest;
+			if (!latest || latest.outcome !== "pending" || latest.toolCallId !== input.toolCallId || isOneMoreQuestionOffer(record.messages, input.toolCallId)) {
+				throw new ChatInputError("No break offer is open.");
+			}
+			return [
+				newBreakSkippedMessage(input.toolCallId, _now),
+				newBreakNoteMessage("keep-going", KEEP_GOING_NOTE_TEXT, undefined, _now),
 			];
 		}
 		case "break-skip-one-more": {

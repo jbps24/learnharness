@@ -1,6 +1,6 @@
 # 036 — Keep going continues the lesson
 
-Status: **approved** 2026-11-30.
+Status: **done** 2026-11-30. Part 1 green (build-review/20261130-100900-036-part-1, full, 1 round). Built; install waits for the app to quit.
 
 ## Starting a session on this plan
 

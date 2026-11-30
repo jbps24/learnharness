@@ -517,7 +517,7 @@ export function newReferenceNoteMessage(text: string, digest: string): LhMarkerM
 /** A break session note (plan 002 part 2). Wire-only: the view renders
  *  nothing for it. A fresh window note's windowId is its own id. */
 export function newBreakNoteMessage(
-	kind: "window" | "escalation" | "away" | "one-more-question" | "return",
+	kind: "window" | "escalation" | "away" | "one-more-question" | "return" | "keep-going",
 	text: string,
 	windowId?: string,
 	now: number = Date.now(),

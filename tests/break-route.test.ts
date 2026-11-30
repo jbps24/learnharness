@@ -253,9 +253,28 @@ describe("POST /api/chats/[id]/break", () => {
 		}
 	});
 
-	// plan 002 part 4: Skip appends break-skipped, emits record-changed, returns { ok: true }
+	// plan 036 part 1: Skip appends break-skipped, emits record-changed, returns { ok: true }, and appends keep-going break-note after it
 	it("appends break-skipped and emits record-changed on Skip", async () => {
+		const { piModels } = await import("../src/agent/models.ts");
+		const { isTurnRunning } = await import("../src/server/turn-liveness.ts");
+		const faux = createFauxCore({ tokenSize: { min: 64, max: 64 } });
+		const baseModel = faux.getModel();
+		const providerId = "faux-break-skip-ok";
+		const modelId = "faux-teacher-model";
+		const streamFn: StreamFunction<Api, SimpleStreamOptions> = (_model, context, options) =>
+			faux.streamSimple(baseModel, context, options);
+		faux.setResponses([fauxAssistantMessage("Continuing the lesson.")]);
+		piModels().setProvider(
+			createProvider({
+				id: providerId,
+				name: "Faux Break Skip",
+				auth: { apiKey: { name: "Faux key", resolve: async () => ({ auth: {}, source: "test" }) } },
+				models: [{ ...baseModel, id: modelId, provider: providerId }],
+				api: { stream: streamFn, streamSimple: streamFn },
+			}),
+		);
 		const chat = stores.chatStore.createChat("Skip ok");
+		stores.chatStore.saveSettings(chat.id, { model: { provider: providerId, id: modelId } });
 		stores.chatStore.saveMessages(chat.id, pendingOfferMessages("call_skip"));
 
 		const events: string[] = [];
@@ -266,13 +285,33 @@ describe("POST /api/chats/[id]/break", () => {
 			const res = await postBreak(chat.id, { input: { type: "skip", toolCallId: "call_skip" } });
 			assert.equal(res.status, 200);
 			assert.deepEqual(await res.json(), { ok: true });
-			assert.deepEqual(events, [chat.id]);
+			assert.ok(events.includes(chat.id));
+
+			const deadline = Date.now() + 2000;
+			while (isTurnRunning(chat.id) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
 
 			const saved = stores.chatStore.getChat(chat.id)!;
 			const state = breakState(saved.messages, saved.sideChats, TIMINGS, true, Date.now());
 			assert.equal(state.latest?.outcome, "skipped");
+			const skippedIdx = saved.messages.findIndex((m) => m.role === "custom" && m.customType === "break-skipped");
+			const noteIdx = saved.messages.findIndex(
+				(m) => m.role === "custom" && m.customType === "break-note" && (m.details as { kind?: unknown } | null)?.kind === "keep-going",
+			);
+			assert.ok(skippedIdx >= 0);
+			assert.ok(noteIdx > skippedIdx);
+			assert.equal(
+				saved.messages.filter((m) => m.role === "custom" && m.customType === "break-skipped").length,
+				1,
+			);
+			assert.equal(
+				saved.messages.filter(
+					(m) => m.role === "custom" && m.customType === "break-note" && (m.details as { kind?: unknown } | null)?.kind === "keep-going",
+				).length,
+				1,
+			);
 		} finally {
 			off();
+			piModels().deleteProvider(providerId);
 		}
 	});
 
@@ -330,7 +369,7 @@ describe("POST /api/chats/[id]/break", () => {
 			calls++;
 			return faux.streamSimple(baseModel, context, options);
 		};
-		faux.setResponses([fauxAssistantMessage("Continuing lesson.")]);
+		faux.setResponses([fauxAssistantMessage("Continuing after skip."), fauxAssistantMessage("Continuing lesson.")]);
 		piModels().setProvider(
 			createProvider({
 				id: providerId,
@@ -388,9 +427,13 @@ describe("POST /api/chats/[id]/break", () => {
 
 			const skipRes = await postBreak(skipChat.id, { input: { type: "skip", toolCallId: "call_skip_prep" } });
 			assert.equal(skipRes.status, 200);
-			await new Promise((r) => setTimeout(r, 25));
-			assert.equal(calls, 0);
+			const skipDeadline = Date.now() + 2000;
+			while ((calls === 0 || isTurnRunning(skipChat.id)) && Date.now() < skipDeadline) {
+				await new Promise((r) => setTimeout(r, 10));
+			}
+			assert.equal(calls, 1);
 			assert.equal(preparedJudgments.has(skipChat.id), false);
+			calls = 0;
 
 			const takeChat = stores.chatStore.createChat("Take unit end");
 			stores.chatStore.saveSettings(takeChat.id, { model: { provider: providerId, id: modelId } });
@@ -412,8 +455,8 @@ describe("POST /api/chats/[id]/break", () => {
 		}
 	});
 
-	// plan 011 part 2: skip of a one-more-question offer appends break-skipped with details.oneMoreQuestion: true and starts one teacher turn carrying the break-note; plain skip starts no turn
-	it("starts one teacher turn with break-note on skip of one-more-question offer, and no turn on plain skip", async () => {
+	// plan 036 part 1: both plain skip and one-more-question skip start one teacher turn with their respective break-note
+	it("starts one teacher turn with break-note on both plain skip and one-more-question skip", async () => {
 		const { piModels } = await import("../src/agent/models.ts");
 		const { isTurnRunning } = await import("../src/server/turn-liveness.ts");
 		const faux = createFauxCore({ tokenSize: { min: 64, max: 64 } });
@@ -421,11 +464,16 @@ describe("POST /api/chats/[id]/break", () => {
 		const providerId = "faux-break-one-more-route";
 		const modelId = "faux-teacher-model";
 		let calls = 0;
+		let lastContext: Parameters<StreamFunction<Api, SimpleStreamOptions>>[1] | undefined;
 		const streamFn: StreamFunction<Api, SimpleStreamOptions> = (_model, context, options) => {
 			calls++;
+			lastContext = context;
 			return faux.streamSimple(baseModel, context, options);
 		};
-		faux.setResponses([fauxAssistantMessage("Here is the remaining question.")]);
+		faux.setResponses([
+			fauxAssistantMessage("Continuing from where we stopped."),
+			fauxAssistantMessage("Here is the remaining question."),
+		]);
 		piModels().setProvider(
 			createProvider({
 				id: providerId,
@@ -478,24 +526,47 @@ describe("POST /api/chats/[id]/break", () => {
 			} as never,
 		];
 
+		const expectedKeepGoingNoteText =
+			"[Session note] The learner chose to keep going instead of taking the break. Continue teaching from where you stopped. Don't mention the break.";
+
 		const expectedNoteText =
 			'[Session note] The learner wants to answer the one remaining question of this node before the break. Pose it now. After their answer, give one line of feedback and suggest the break (requestedBy "window").';
 
 		try {
-			// Plain skip starts no turn
+			// Plain skip appends marker + keep-going note and starts one teacher turn whose model context ends with the keep-going note
 			const plainChat = stores.chatStore.createChat("Plain skip");
 			stores.chatStore.saveSettings(plainChat.id, { model: { provider: providerId, id: modelId } });
 			stores.chatStore.saveMessages(plainChat.id, [{ ...newUserMessage("hi"), id: "u0", timestamp: Date.now() - 5 * MIN }, ...probeDoneMessages(Date.now()), ...pendingOfferMessages("call_plain_skip").slice(1)]);
 
 			const plainRes = await postBreak(plainChat.id, { input: { type: "skip", toolCallId: "call_plain_skip" } });
 			assert.equal(plainRes.status, 200);
-			await new Promise((r) => setTimeout(r, 30));
-			assert.equal(calls, 0);
+			assert.deepEqual(await plainRes.json(), { ok: true });
+
+			const plainDeadline = Date.now() + 2000;
+			while ((calls === 0 || isTurnRunning(plainChat.id)) && Date.now() < plainDeadline) {
+				await new Promise((r) => setTimeout(r, 10));
+			}
+			assert.equal(calls, 1);
+			const lastMsg = lastContext?.messages.at(-1);
+			assert.equal(lastMsg?.role, "user");
+			const lastText = typeof lastMsg?.content === "string"
+				? lastMsg.content
+				: lastMsg?.content.filter((b): b is { type: "text"; text: string } => b.type === "text").map((b) => b.text).join("");
+			assert.equal(lastText, expectedKeepGoingNoteText);
+
 			const plainSaved = stores.chatStore.getChat(plainChat.id)!;
 			const plainSkipped = plainSaved.messages.filter((m): m is LhMarkerMessage => m.role === "custom" && m.customType === "break-skipped");
 			assert.equal(plainSkipped.length, 1);
 			assert.equal((plainSkipped[0]!.details as { oneMoreQuestion?: unknown }).oneMoreQuestion, undefined);
-			assert.equal(plainSaved.messages.some((m) => m.role === "custom" && m.customType === "break-note"), false);
+			const plainNotes = plainSaved.messages.filter(
+				(m): m is LhMarkerMessage =>
+					m.role === "custom" && m.customType === "break-note" && (m.details as { kind?: unknown } | null)?.kind === "keep-going",
+			);
+			assert.equal(plainNotes.length, 1);
+			assert.equal(plainNotes[0]!.display, false);
+			assert.equal(plainNotes[0]!.content, expectedKeepGoingNoteText);
+
+			calls = 0;
 
 			// One-more-question skip appends marker with flag and starts one teacher turn carrying the break-note
 			const oneMoreChat = stores.chatStore.createChat("One more skip");

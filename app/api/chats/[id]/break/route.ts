@@ -1,9 +1,9 @@
 /**
- * THE BREAK ROUTE (plan 002 part 4, plan 027 part 1): Skip on an open break
- * offer is a silent append — no turn, no agent, no tokens. Take runs the
+ * THE BREAK ROUTE (plan 002 part 4, plan 027 part 1, plan 036): Take runs the
  * `break-take` input: the marker plus the return note, and the teacher's
- * return turn starts in the background. Skip of a one-more-question offer
- * (plan 011) runs `break-skip-one-more` the same way.
+ * return turn starts in the background. Skip is no longer silent: a plain
+ * Skip runs `break-skip` (marker plus keep-going note), a one-more-question
+ * Skip (plan 011) runs `break-skip-one-more`; both start a teacher turn.
  *
  * Continue closes a taken break. When the return turn has written its reply
  * (or is still running) it is a silent `break-ended` append; otherwise it runs
@@ -12,7 +12,7 @@
  * Guards: 404 unknown chat, 409 while a turn runs (not for Continue), 400
  * unless the latest suggestion is pending (taken, for Continue) with that toolCallId.
  */
-import { assertPluginQuestionInputAllowed, breakState, breakTimings, ChatInputError, emit, isOneMoreQuestionOffer, newBreakEndedMessage, newBreakSkippedMessage, returnTurnWritten } from "@/src/core";
+import { assertPluginQuestionInputAllowed, breakState, breakTimings, ChatInputError, emit, isOneMoreQuestionOffer, newBreakEndedMessage, returnTurnWritten } from "@/src/core";
 import { effectiveSettings, getChat, handleChatInput, isTurnRunning, stores } from "@/src/server";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -62,16 +62,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 		return Response.json({ error: "No break offer is open." }, { status: 400 });
 	}
 
-	// Take starts the return turn; Skip of a one-more-question offer composes a teacher turn too.
-	if (input.type === "take" || isOneMoreQuestionOffer(chat.messages, input.toolCallId)) {
-		const res = await handleChatInput(id, { type: input.type === "take" ? "break-take" : "break-skip-one-more", toolCallId: input.toolCallId });
-		if (!res.ok) return res;
-		// Nobody else reads the stream; drain it so the turn finishes and persists.
-		void res.arrayBuffer().catch(() => undefined);
-		return Response.json({ ok: true });
-	}
-
-	stores.chatStore.saveMessages(id, [...chat.messages, newBreakSkippedMessage(input.toolCallId, now)]);
-	emit("record-changed", { chatId: id });
+	// Take starts the return turn; every Skip composes a teacher turn too.
+	const type = input.type === "take" ? "break-take" : isOneMoreQuestionOffer(chat.messages, input.toolCallId) ? "break-skip-one-more" : "break-skip";
+	const res = await handleChatInput(id, { type, toolCallId: input.toolCallId });
+	if (!res.ok) return res;
+	if (input.type === "skip") emit("record-changed", { chatId: id });
+	// Nobody else reads the stream; drain it so the turn finishes and persists.
+	void res.arrayBuffer().catch(() => undefined);
 	return Response.json({ ok: true });
 }
