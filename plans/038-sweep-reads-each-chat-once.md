@@ -1,6 +1,6 @@
 # 038 — The stale-job sweep reads each chat once
 
-Status: **done** 2026-12-01. Part 1 inline (TDD: new test red, "the sweep read the chat 20 times", then green); typecheck, lint (1 pre-existing warning) and the full suite (7,346 pass, 0 fail) green.
+Status: **done** 2026-12-01. Part 1 inline (TDD: new test red, "the sweep read the chat 20 times", then green); typecheck, lint (1 pre-existing warning) and the full suite (7,346 pass, 0 fail) green. Installed 2026-12-01 11:12; server CPU per answer 12.5 → 6.4 s, getChat 6.8 → 1.3 s.
 
 ## Starting a session on this plan
 
