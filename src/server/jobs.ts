@@ -796,7 +796,7 @@ export function recoverStaleJobs(): void {
 					}
 					continue;
 				}
-				if (!stores.chatStore.getChat(job.chatId)) continue;
+				// The chat exists: it came from listChats(), and listJobs(chat.id) returns only its jobs (plan 038).
 				if (isTurnRunning(job.chatId)) continue;
 				const recovered = normalizeLegacyResult(job);
 				if (recovered.delivery?.status === "pending") {
