@@ -1,6 +1,6 @@
 # 037 — Linear transcript reads per update
 
-Status: **approved** 2026-12-01 (all parts full; ladder default mode, with agy).
+Status: **done** 2026-12-01. Part 1 green (build-review/20261201-091051-037-part-1, full, 2 rounds), Part 2 green (build-review/20261201-094709-037-part-2, full, 5 rounds + ruling), Part 3 green (build-review/20261201-101705-037-part-3, full, 1 round). Built; install pending (app was open).
 
 ## Starting a session on this plan
 

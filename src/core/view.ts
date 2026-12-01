@@ -46,8 +46,7 @@ import {
 	stepNarrationDebt,
 	type NarrationDebtState,
 } from "./narration-debt.ts";
-import { breakState, breakTimings } from "./breaks.ts";
-import { BREAK_DEFAULTS } from "./settings.ts";
+import { breakSuggestionStates, type BreakSuggestion } from "./breaks.ts";
 import type { SubagentArtifactData, SubagentResultMeta } from "./contracts/jobs.ts";
 import type { LessonRecordDetails, PlanBlockData } from "./contracts/chat.ts";
 import type { PlanUnit } from "./contracts/plan.ts";
@@ -183,12 +182,16 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 	const deliveredCalls = new Set<unknown>();
 	const narrationRejectedCalls = new Set<unknown>();
 	const openCalls = new Map<string, unknown>();
+	let hasPluginProblemResults = false;
 	for (const message of messages) {
 		if (message.role === "assistant") {
 			for (const block of message.content) {
 				if (block.type === "toolCall") openCalls.set(block.id, block);
 			}
 		} else if (message.role === "toolResult") {
+			if (!message.isError && (message.details as { pluginProblem?: unknown } | null | undefined)?.pluginProblem) {
+				hasPluginProblemResults = true;
+			}
 			if (message.toolName === SEND_TO_USER_TOOL && message.isError) {
 				outputErrors.set(message.toolCallId, message);
 			}
@@ -257,8 +260,10 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 		unitCuts.set(details.firstKeptMessageId, list);
 	}
 	const liveUnits = unitCuts.size > 0 ? latestPlanUnits(messages) : undefined;
+	let breakStates: ReadonlyMap<number, BreakSuggestion> | undefined;
 
-	for (const m of messages) {
+	for (let index = 0; index < messages.length; index++) {
+		const m = messages[index]!;
 		const role = (m as { role?: string }).role;
 
 		for (const record of unitCuts.get(m.id) ?? []) {
@@ -321,7 +326,8 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 		if (role === "toolResult") {
 			if ((m as ToolResultMessage).toolName === "suggest_break") {
 				// Plan 002 part 6: an ok call projects one divider; a refused one nothing.
-				const data = breakPartData(messages, messages.indexOf(m));
+				breakStates ??= breakSuggestionStates(messages);
+				const data = breakPartData(messages, index, breakStates);
 				if (data) out.push({ id: m.id, role: "user", parts: [{ type: "data-break", sourceMessageId: m.id, id: `br_${data.toolCallId}`, data }] });
 				continue;
 			}
@@ -393,7 +399,9 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 						continue;
 					}
 					const part = toolPartOf(block, live, streamingMessage);
-					const pluginProblem = pluginProblemForCall(messages, { messageId: m.id, contentIndex, toolCallId: block.id, toolName: block.name });
+					const pluginProblem = hasPluginProblemResults
+						? pluginProblemForCall(messages, { messageId: m.id, contentIndex, toolCallId: block.id, toolName: block.name })
+						: null;
 					if (pluginProblem) { part.pluginProblem = pluginProblem; part.input = pluginProblem.input; }
 					part.sourceMessageId = m.id;
 					part.sourceContentIndex = contentIndex;
@@ -476,13 +484,13 @@ function hasOneMoreQuestion(messages: readonly LhMessage[], index: number, toolC
 
 /** The `data-break` payload of the suggest_break result at `index`, read from
  *  breakState as of just before the next ok suggestion; null when refused. */
-function breakPartData(messages: readonly LhMessage[], index: number): Record<string, unknown> | null {
+function breakPartData(
+	messages: readonly LhMessage[],
+	index: number,
+	breakStates: ReadonlyMap<number, BreakSuggestion>,
+): Record<string, unknown> | null {
 	if (!isOkBreakResult(messages[index]!)) return null;
-	let end = messages.length;
-	for (let j = index + 1; j < messages.length; j++) {
-		if (isOkBreakResult(messages[j]!)) { end = j; break; }
-	}
-	const s = breakState(messages.slice(0, end), undefined, breakTimings(BREAK_DEFAULTS), true, 0).latest;
+	const s = breakStates.get(index) ?? null;
 	if (!s) return null;
 	const state = s.outcome === "pending" ? "offered" : s.outcome;
 	const data: Record<string, unknown> = { toolCallId: s.toolCallId, state };

@@ -38,7 +38,7 @@ import type { AssistantMessage, ImageContent, Message, TextContent, ToolResultMe
 import type { PluginSubmissionImages, PluginSubmissionOccurrence } from "./plugin-submissions.ts";
 import { ImmutableReadCache } from "./immutable-data.ts";
 import { QUESTION_TOOLS, type PendingQuestion } from "./pending.ts";
-import { pluginProblemForCall, readPluginProblemSubmission, type PluginProblemSnapshot } from "./plugin-problems.ts";
+import { pluginProblemForCall, readPluginProblemSnapshot, readPluginProblemSubmission, type PluginProblemSnapshot } from "./plugin-problems.ts";
 import { CLAUDE_CODE_PROVIDER } from "./contracts/claude-code.ts";
 import {
 	CONCLUDE_ACK_TEXT,
@@ -732,12 +732,25 @@ export function activeProblemOccurrenceOf(messages: readonly LhMessage[]): Plugi
 	return activeProblemCallOf(messages)?.occurrence ?? null;
 }
 
-function activeProblemCallOf(messages: readonly LhMessage[]): { occurrence: PluginSubmissionOccurrence; input: unknown; pluginProblem?: PluginProblemSnapshot } | null {
+type ActiveProblemCall = { occurrence: PluginSubmissionOccurrence; input: unknown; pluginProblem?: PluginProblemSnapshot };
+const activeProblemHistory = new ImmutableReadCache<ActiveProblemCall | null>();
+
+function activeProblemCallOf(messages: readonly LhMessage[]): ActiveProblemCall | null {
+	return activeProblemHistory.read(messages, undefined, () => scanActiveProblem(messages));
+}
+
+function scanActiveProblem(messages: readonly LhMessage[]): ActiveProblemCall | null {
 	// HONEST ACTIVATION (owner ruling, 2026-10-05 — the BKT incident):
 	// calls count only through their RESULTS — a problem activates on its
 	// clean ack, a conclude frees on its clean ack; errored and dangling
 	// calls are skipped ("either it goes through or it doesn't").
 	const cleanCallIds = cleanToolCallIds(messages);
+	// The FIRST assistant message with each id (what find/findIndex pick).
+	const firstIndexById = new Map<string, number>();
+	for (let i = 0; i < messages.length; i++) {
+		const message = messages[i]!;
+		if (message.role === "assistant" && !firstIndexById.has(message.id)) firstIndexById.set(message.id, i);
+	}
 	for (let mi = messages.length - 1; mi >= 0; mi--) {
 		const m = messages[mi]!;
 		const role = (m as { role?: string }).role;
@@ -755,10 +768,22 @@ function activeProblemCallOf(messages: readonly LhMessage[]): { occurrence: Plug
 					if (cleanCallIds.has(block.id)) return null; // a CLEAN conclude frees
 					continue; // errored/dangling conclude: the free never happened
 				}
-				const occurrence = { messageId: m.id, contentIndex: bi, toolCallId: block.id, toolName: block.name };
-				const problem = practiceProblemForCall(messages, occurrence);
-				if (problem && cleanCallIds.has(block.id)) return { occurrence, ...problem };
 				// errored/dangling pose — it did not go through; keep scanning
+				if (!cleanCallIds.has(block.id)) continue;
+				const occurrence = { messageId: m.id, contentIndex: bi, toolCallId: block.id, toolName: block.name };
+				const first = firstIndexById.get(m.id)!;
+				const call = (messages[first] as AssistantMessage).content[bi];
+				if (call?.type !== "toolCall" || call.id !== block.id || call.name !== block.name) continue;
+				if (call.name === PRACTICE_PROBLEM_TOOL) return { occurrence, input: call.arguments };
+				for (let index = first + 1; index < messages.length; index++) {
+					const result = messages[index] as LhMessage & { toolCallId?: string; toolName?: string; isError?: boolean; details?: { pluginProblem?: unknown } };
+					if (result.role === "assistant") break;
+					if (result.role === "toolResult" && result.toolCallId === call.id && result.toolName === call.name) {
+						const pluginProblem = result.isError ? null : readPluginProblemSnapshot(result.details?.pluginProblem);
+						if (pluginProblem) return { occurrence, input: pluginProblem.input, pluginProblem };
+						break;
+					}
+				}
 			}
 			continue;
 		}
@@ -1191,6 +1216,45 @@ export function nativeInputCause(message: AgentMessage, history: readonly AgentM
 		return calls.length === 1 && calls[0]?.type === "toolCall" && calls[0].name === message.toolName ? "learner" : "unrecognizable";
 	}
 	return "unrecognizable";
+}
+
+const inputCauseCache = new ImmutableReadCache<readonly NativeInputCause[]>();
+
+/** Every message's input cause in one forward pass. Same results as
+ *  `nativeInputCause(m[i], m[i].role === "toolResult" ? m.slice(0, i) : m)`;
+ *  plugin-question answers and question recoveries keep the per-message
+ *  prefix call, quiz answers read a running map of tool calls seen so far. */
+export function inputCausesOf(messages: readonly LhMessage[]): readonly NativeInputCause[] {
+	return inputCauseCache.read(messages, undefined, () => {
+		const calls = new Map<string, { count: number; name: string }>();
+		const causes: NativeInputCause[] = [];
+		for (let i = 0; i < messages.length; i++) {
+			const m = messages[i]!;
+			if (m.role !== "toolResult") {
+				causes.push(nativeInputCause(m, messages));
+				if (m.role === "assistant") {
+					for (const b of m.content) {
+						if (b.type !== "toolCall") continue;
+						const seen = calls.get(b.id);
+						if (seen) seen.count++;
+						else calls.set(b.id, { count: 1, name: b.name });
+					}
+				}
+				continue;
+			}
+			if (readPluginQuestionAnswer(m.details) || (m.isError && (m.details as { questionRecovery?: unknown } | null)?.questionRecovery === true)) {
+				causes.push(nativeInputCause(m, messages.slice(0, i)));
+				continue;
+			}
+			if (readPluginQuestionCancellation(m.details)) { causes.push("neutral"); continue; }
+			if (!(QUESTION_TOOLS as readonly string[]).includes(m.toolName) || m.isError || m.details == null || (m.details as { dismissed?: boolean }).dismissed) { causes.push("neutral"); continue; }
+			const details = m.details as Partial<QuestionAnswerData>;
+			if (!["quiz", "ask", "explain"].includes(details.kind ?? "") || typeof details.questionText !== "string" || typeof details.dontKnow !== "boolean" || !Array.isArray(details.answers) || typeof details.answeredAt !== "string") { causes.push("unrecognizable"); continue; }
+			const call = calls.get(m.toolCallId);
+			causes.push(call !== undefined && call.count === 1 && call.name === m.toolName ? "learner" : "unrecognizable");
+		}
+		return causes;
+	});
 }
 /** Full persisted native record, including pre-compaction causes. Never guessed foreground. */
 export function reconstructRequestCause(messages: readonly LhMessage[]): ReconstructedCause {

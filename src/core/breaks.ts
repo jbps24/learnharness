@@ -1,8 +1,11 @@
 import type { SideChatThread } from "./contracts/chat.ts";
+import { ImmutableReadCache } from "./immutable-data.ts";
+import { BREAK_DEFAULTS } from "./settings.ts";
 import {
 	hasProbeDone,
-	nativeInputCause,
+	inputCausesOf,
 	newBreakNoteMessage,
+	type NativeInputCause,
 	type LhMarkerMessage,
 	type LhMessage,
 } from "./native-messages.ts";
@@ -82,11 +85,6 @@ export function formatAway(ms: number): string {
 const isBreakMarker = (m: LhMessage): boolean =>
 	m.role === "custom" && (m.customType === "break-note" || m.customType === "break-taken" || m.customType === "break-skipped" || m.customType === "break-ended");
 
-const causeAt = (messages: readonly LhMessage[], i: number) => {
-	const m = messages[i]!;
-	return nativeInputCause(m, m.role === "toolResult" ? messages.slice(0, i) : messages);
-};
-
 const sideUserTimes = (sideChats: readonly SideChatThread[] | undefined): number[] =>
 	(sideChats ?? []).flatMap((t) => t.messages.filter((m) => m.role === "user").map((m) => Date.parse(m.at)));
 
@@ -94,7 +92,8 @@ export function learnerActivityTimes(
 	messages: readonly LhMessage[],
 	sideChats: readonly SideChatThread[] | undefined,
 ): number[] {
-	const times = messages.flatMap((m, i) => (causeAt(messages, i) === "learner" ? [m.timestamp] : []));
+	const causes = inputCausesOf(messages);
+	const times = messages.flatMap((m, i) => (causes[i] === "learner" ? [m.timestamp] : []));
 	return [...times, ...sideUserTimes(sideChats)].sort((a, b) => a - b);
 }
 
@@ -113,6 +112,7 @@ function replayClock(
 	messages: readonly LhMessage[],
 	sideChats: readonly SideChatThread[] | undefined,
 	resetMs: number,
+	causes: readonly NativeInputCause[],
 	visit?: (v: ClockVisit) => void,
 ): { startedAt: number | null; activityEnd: number | null; trigger: "learner" | "automatic" | null } {
 	let startedAt: number | null = null;
@@ -138,7 +138,7 @@ function replayClock(
 	for (let i = 0; i < messages.length; i++) {
 		const m = messages[i]!;
 		drainSide(m.timestamp);
-		const cause = causeAt(messages, i);
+		const cause = causes[i];
 		let reset = false;
 		if (m.role === "custom" && m.customType === "break-ended") {
 			act(m.timestamp, true);
@@ -167,7 +167,7 @@ export function learningClock(
 	now: number,
 	opts?: { turnRunning?: boolean },
 ): LearningClock {
-	const replayed = replayClock(messages, sideChats, timings.resetMs);
+	const replayed = replayClock(messages, sideChats, timings.resetMs, inputCausesOf(messages));
 	const { startedAt } = replayed;
 	let { activityEnd } = replayed;
 	if (opts?.turnRunning && replayed.trigger === "learner" && activityEnd !== null) activityEnd = Math.max(activityEnd, now);
@@ -180,13 +180,23 @@ export function learningClock(
 const ID_OF = (m: LhMarkerMessage, key: string): string | undefined =>
 	(m.details as Record<string, unknown> | null)?.[key] as string | undefined;
 
-export function breakState(
+type BreakWindow = { id: string; openedAtMs: number; escalated: boolean; noteIdx: number; answeredSince: boolean };
+
+/** The break fold: one replay of the transcript. `afterMessage` sees `latest`
+ *  right after message `index` has been folded in. */
+function foldBreakState(
 	messages: readonly LhMessage[],
 	sideChats: readonly SideChatThread[] | undefined,
 	timings: BreakTimings,
-	enabled: boolean,
-	now: number,
-): BreakState {
+	afterMessage?: (index: number, latest: BreakSuggestion | null) => void,
+): {
+	window: BreakWindow | null;
+	latest: BreakSuggestion | null;
+	skipsInRow: number;
+	nextOpenAtMs: number | null;
+	oneMoreSkip: boolean;
+	activityEnd: number | null;
+} {
 	const firstOpenMs = timings.intervalMs - timings.leadMs;
 	let window: { id: string; openedAtMs: number; escalated: boolean; noteIdx: number; answeredSince: boolean } | null = null;
 	let latest: BreakSuggestion | null = null;
@@ -207,7 +217,8 @@ export function breakState(
 
 	const learningAt = (time: number, startedAt: number | null) => (startedAt === null ? 0 : time - startedAt);
 
-	const { activityEnd } = replayClock(messages, sideChats, timings.resetMs, (v) => {
+	const causes = inputCausesOf(messages);
+	const { activityEnd } = replayClock(messages, sideChats, timings.resetMs, causes, (v) => {
 		const m = v.index === null ? null : messages[v.index]!;
 		const learning = learningAt(v.time, v.startedAt);
 		if (m) {
@@ -252,13 +263,13 @@ export function breakState(
 				}
 			}
 			// A main-transcript learner action that is not a break marker declines a pending suggestion.
-			if (latest && (latest as BreakSuggestion).outcome === "pending" && !isBreakMarker(m) && causeAt(messages, v.index!) === "learner") {
+			if (latest && (latest as BreakSuggestion).outcome === "pending" && !isBreakMarker(m) && causes[v.index!] === "learner") {
 				const pending = latest as BreakSuggestion;
 				latest = { ...pending, outcome: "skipped" };
 				skipped(pending, learning);
 			}
 			const open = window as { noteIdx: number; answeredSince: boolean } | null;
-			if (open && v.index! > open.noteIdx && !isBreakMarker(m) && causeAt(messages, v.index!) === "learner") open.answeredSince = true;
+			if (open && v.index! > open.noteIdx && !isBreakMarker(m) && causes[v.index!] === "learner") open.answeredSince = true;
 		}
 		if (v.reset) {
 			window = null;
@@ -266,7 +277,22 @@ export function breakState(
 			oneMoreSkip = false;
 			nextOpenAtMs = firstOpenMs;
 		}
+		if (m && afterMessage) afterMessage(v.index!, latest as BreakSuggestion | null);
 	});
+	return { window, latest, skipsInRow, nextOpenAtMs, oneMoreSkip, activityEnd };
+}
+
+export function breakState(
+	messages: readonly LhMessage[],
+	sideChats: readonly SideChatThread[] | undefined,
+	timings: BreakTimings,
+	enabled: boolean,
+	now: number,
+): BreakState {
+	const folded = foldBreakState(messages, sideChats, timings);
+	const { activityEnd } = folded;
+	let { window, latest, skipsInRow, nextOpenAtMs, oneMoreSkip } = folded;
+	const firstOpenMs = timings.intervalMs - timings.leadMs;
 
 	if (activityEnd !== null && now - activityEnd >= timings.resetMs) {
 		window = null;
@@ -289,6 +315,31 @@ export function breakState(
 		nextOpenAtMs: enabled ? nextOpenAtMs : null,
 		oneMoreSkip,
 	};
+}
+
+const suggestionStates = new ImmutableReadCache<ReadonlyMap<number, BreakSuggestion>>();
+const DIVIDER_TIMINGS = breakTimings(BREAK_DEFAULTS);
+
+/** For each ok suggest_break result (by index), the suggestion as breakState
+ *  reads it just before the next ok suggestion, from one replay. */
+export function breakSuggestionStates(messages: readonly LhMessage[]): ReadonlyMap<number, BreakSuggestion> {
+	return suggestionStates.read(messages, undefined, () => {
+		const okAt: number[] = [];
+		messages.forEach((m, i) => {
+			if (m.role === "toolResult" && m.toolName === "suggest_break" && !m.isError && (m.details as { ok?: boolean } | null)?.ok !== false) okAt.push(i);
+		});
+		const states = new Map<number, BreakSuggestion>();
+		if (okAt.length === 0) return states;
+		let k = 0;
+		foldBreakState(messages, undefined, DIVIDER_TIMINGS, (index, latest) => {
+			const end = k + 1 < okAt.length ? okAt[k + 1]! : messages.length;
+			if (index === end - 1) {
+				if (latest) states.set(okAt[k]!, latest);
+				k++;
+			}
+		});
+		return states;
+	});
 }
 
 /** An offer still open when the learner is away shows as skipped. */
@@ -327,7 +378,7 @@ function answersOneMoreQuestion(messages: readonly LhMessage[]): boolean {
 	const last = messages[messages.length - 1];
 	if (!last || last.role === "user") return false;
 	if (last.role === "custom") return last.customType === "practice-thinking" || last.customType === "plugin-problem-submission";
-	return last.role === "toolResult" && causeAt(messages, messages.length - 1) === "learner";
+	return last.role === "toolResult" && inputCausesOf(messages)[messages.length - 1] === "learner";
 }
 
 export function breakNotesFor(

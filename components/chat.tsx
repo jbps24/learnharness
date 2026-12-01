@@ -1272,20 +1272,15 @@ export function Chat({
 		const id = setInterval(() => setClockTick((n) => n + 1), 15_000);
 		return () => clearInterval(id);
 	}, []);
-	const learningMinutesNow = useMemo(
+	const clock = useMemo(
 		() =>
 			clockMounted
-				? learningMinutes(learningClock(nativeMessages, sideThread.threads, breakTimings(breakSettings), Date.now(), { turnRunning: localStream || turnInFlight }))
+				? learningClock(nativeMessages, sideThread.threads, breakTimings(breakSettings), Date.now(), { turnRunning: localStream || turnInFlight })
 				: undefined,
 		[nativeMessages, sideThread.threads, breakSettings, clockTick, clockMounted, localStream, turnInFlight],
 	);
-	const breakAway = useMemo(
-		() =>
-			clockMounted && kind !== "practice"
-				? learningClock(nativeMessages, sideThread.threads, breakTimings(breakSettings), Date.now(), { turnRunning: localStream || turnInFlight }).awayMs !== null
-				: false,
-		[nativeMessages, sideThread.threads, breakSettings, clockTick, clockMounted, kind, localStream, turnInFlight],
-	);
+	const learningMinutesNow = clock ? learningMinutes(clock) : undefined;
+	const breakAway = clock !== undefined && kind !== "practice" && clock.awayMs !== null;
 	const [breakPosting, setBreakPosting] = useState(false);
 	const [breakError, setBreakError] = useState<string | undefined>();
 	const answerBreak = (type: "take" | "skip" | "continue", toolCallId: string) =>
