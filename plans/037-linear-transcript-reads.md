@@ -1,6 +1,6 @@
 # 037 — Linear transcript reads per update
 
-Status: **done** 2026-12-01. Part 1 green (build-review/20261201-091051-037-part-1, full, 2 rounds), Part 2 green (build-review/20261201-094709-037-part-2, full, 5 rounds + ruling), Part 3 green (build-review/20261201-101705-037-part-3, full, 1 round). Built; install pending (app was open).
+Status: **done** 2026-12-01. Part 1 green (build-review/20261201-091051-037-part-1, full, 2 rounds), Part 2 green (build-review/20261201-094709-037-part-2, full, 5 rounds + ruling), Part 3 green (build-review/20261201-101705-037-part-3, full, 1 round). Installed 2026-12-01 10:48. Measured on the build: turn page script 21.4 → 4.47 s, idle 1.07 → 0.08 s.
 
 ## Starting a session on this plan
 
