@@ -766,7 +766,17 @@ export class GraphCanvasRenderer {
 			// canvas blank for the whole drag (the resize-blanking bug).
 			this.draw();
 		});
-		this.resizeObserver.observe(canvas);
+		// The device-pixel box, not the CSS box: moving the window between
+		// screens of different DPR (Retina ↔ QHD) leaves the CSS size alone,
+		// so a content-box observation never fired and the backing store
+		// kept the old ratio — frames landed in a scaled corner over a stale
+		// frame (2026-12-02). The device-pixel box changes on CSS resizes
+		// too. Engines without it (Safari) throw a TypeError → CSS box.
+		try {
+			this.resizeObserver.observe(canvas, { box: "device-pixel-content-box" });
+		} catch {
+			this.resizeObserver.observe(canvas);
+		}
 		this.syncSize();
 	}
 
