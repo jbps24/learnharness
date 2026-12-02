@@ -1,6 +1,6 @@
 # 039 — A resizable pinned side question
 
-Status: **approved** 2026-12-02 (owner: "write the plan and implement light").
+Status: **done** 2026-12-02. Part 1 green (light), build-review/20261202-133117-039-part-1; built, install waits for the app to quit.
 
 ## Starting a session on this plan
 
@@ -64,5 +64,5 @@ Form: light
 
 | Part | Status |
 |---|---|
-| 1 Width model and handle | not run |
-| Build and install | not run |
+| 1 Width model and handle | green (light), build-review/20261202-133117-039-part-1; ← widens / → narrows per the spec; `aria-valuemax` omitted until the row is measured (implementer's call) |
+| Build and install | built 2026-12-02; not installed (LearnHarness was running) |
