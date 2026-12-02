@@ -11,6 +11,9 @@ _Avoid_: Part, chapter, stage, phase
 **Current unit**:
 The furthest unit the teacher has moved into so far. It only advances; returning to a node of an earlier unit is a revisit inside the current unit.
 
+**Focus unit**:
+The unit the teaching is in now: the unit of the newest run of two or more consecutive teach tags in one unit (current pass only). With no such run, the unit of the first teach tag after the newest lesson record's kept message; with neither, there is none. Unlike the current unit, it can move back.
+
 **Unit cut**:
 The point where the lesson's model context is replaced by the lesson record, made automatically right after the teacher first moves into the next unit. The move itself (its opening question and the learner's answer) is kept verbatim in the new unit.
 _Avoid_: Part cut, reset
@@ -51,7 +54,7 @@ The stretch of a teaching lesson in which a break is due: the app opens it when 
 _Avoid_: Break timer, pause window
 
 **Break suggestion**:
-The teacher's offer of a short break, made in the next teacher turn once a break window is open, mid-node included, or at any time the learner asks for a break. It is never forced. Once the teacher's turn ends, the offer shows as a break card in place of the composer.
+The teacher's offer of a short break, made in the next teacher turn once a break window is open, mid-node included, or at any time the learner asks for a break. It is never forced. Once the teacher's turn ends, the offer shows as a break card in place of the composer. Keep going lets the teacher carry on at once, without mentioning the break.
 _Avoid_: Forced pause, break prompt
 
 **One-more-question offer**:

@@ -18,6 +18,7 @@ const {
 } = await import("../src/agent/antigravity/link.ts");
 const {
 	AGY_COMPACT_AT_BYTES,
+	agyKeepRecentBytes,
 	projectedAntigravityRequestBytes,
 } = await import("../src/agent/antigravity/request.ts");
 const {
@@ -328,9 +329,10 @@ describe("resume-aware trigger edge cases and tail sizing", () => {
 		assert.equal(agyResumableLink("../unsafe", HYDROGEN_MODEL, INSTRUCTIONS, TOOLS, [u1, a1]), null);
 	});
 
-	it("returns undefined keptTail for a resumable chat and uses the model window token tail at compaction", async () => {
+	// plan 035 part 3: on agy, antigravityKeptTail always returns the byte budget (agyKeepRecentBytes), also while resumable
+	it("returns the byte-budget keptTail for a resumable chat and compacts to fit under the byte trigger", async () => {
 		const instructions = "i".repeat(46 * 1024);
-		const chat = chatStore.createChat("resumable token tail");
+		const chat = chatStore.createChat("resumable byte tail");
 		const chatId = trackChat(chat.id);
 		const u1 = newUserMessage("u1 " + "x".repeat(20_000));
 		const a1 = assistantMsg("a1", "a1 " + "y".repeat(22_000), 12_000);
@@ -343,7 +345,10 @@ describe("resume-aware trigger edge cases and tail sizing", () => {
 		linkForMessages(chatId, messages, HYDROGEN_MODEL, instructions, TOOLS);
 
 		const resume: AgyResumeCheck = { chatId, model: HYDROGEN_MODEL, tools: TOOLS };
-		assert.equal(antigravityKeptTail(ANTIGRAVITY_PROVIDER, instructions, resume)!(messages), undefined);
+		const tail = antigravityKeptTail(ANTIGRAVITY_PROVIDER, instructions, resume)!(messages);
+		assert.ok(tail);
+		assert.equal(tail.budget, agyKeepRecentBytes(instructions, 0, 0));
+		assert.equal(tail.noGain, false);
 
 		const prompts: string[] = [];
 		await ensureCompacted(
@@ -359,14 +364,16 @@ describe("resume-aware trigger edge cases and tail sizing", () => {
 				summaryRequestFits: antigravitySummaryFit(ANTIGRAVITY_PROVIDER),
 				summarize: async (prompt) => {
 					prompts.push(prompt);
-					return { summary: "SUMMARY: token tail kept.", usage: SUMMARY_USAGE };
+					return { summary: "SUMMARY: byte tail kept.", usage: SUMMARY_USAGE };
 				},
 			},
 			chatId,
 		);
 		assert.equal(prompts.length, 1);
-		const marker = activeCompactionOf(chatStore.getChat(chatId)!.messages);
+		const updated = chatStore.getChat(chatId)!.messages;
+		const marker = activeCompactionOf(updated);
 		assert.ok(marker);
-		assert.equal(marker.details.firstKeptMessageId, a1.id);
+		assert.ok(marker.details.firstKeptMessageId, "the byte-sized tail keeps a recent suffix");
+		assert.ok(projectedAntigravityRequestBytes(toLlmMessages(updated as readonly AgentMessage[]), instructions) < AGY_COMPACT_AT_BYTES);
 	});
 });

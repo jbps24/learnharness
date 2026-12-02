@@ -54,7 +54,7 @@ import {
 } from "../core/index.ts";
 import { emit } from "../core/events.ts";
 import { courseNotesFor } from "../core/course-notes.ts";
-import { newestLessonRecord, passCutDue, unitCutDue } from "../core/units.ts";
+import { newestLessonRecord, passCutDue, recapCutDue, unitCutDue } from "../core/units.ts";
 import type { ChatStore } from "../core/ports.ts";
 import type { PiEngine } from "../agent/models.ts";
 import { runSubagent } from "../agent/subagents/pi-run.ts";
@@ -201,6 +201,9 @@ export interface AgyResumeCheck {
 	chatId: string;
 	model: string;
 	tools?: readonly Tool[];
+	/** At a turn gate the stream resumes only when a message follows the stored
+	 * reply; the post-turn kick has no next input yet and leaves this off. */
+	needsNewMessage?: boolean;
 }
 
 /** Is the agy conversation resumable for the coming turn (plan 022 part 4)? Then
@@ -209,7 +212,10 @@ export interface AgyResumeCheck {
 function agyResumable(messages: readonly LhMessage[], instructions: string, resume?: AgyResumeCheck): boolean {
 	if (!resume?.tools) return false;
 	try {
-		return agyResumableLink(resume.chatId, resume.model, instructions, resume.tools, toLlmMessages(messages as readonly AgentMessage[])) !== null;
+		const llm = toLlmMessages(messages as readonly AgentMessage[]);
+		const link = agyResumableLink(resume.chatId, resume.model, instructions, resume.tools, llm);
+		if (!link) return false;
+		return !resume.needsNewMessage || link.messageCount! + 1 < llm.filter((m) => m.role !== "system").length;
 	} catch {
 		return false;
 	}
@@ -229,11 +235,11 @@ export function antigravityRequestTrigger(provider: string, instructions: string
 
 /** Antigravity's kept tail: sized in replay bytes against the byte trigger,
  * budgeting for a summary at least as large as the chat's prior one. */
-export function antigravityKeptTail(provider: string, instructions: string, resume?: AgyResumeCheck): CompactionDeps["keptTail"] {
+export function antigravityKeptTail(provider: string, instructions: string, _resume?: AgyResumeCheck): CompactionDeps["keptTail"] {
 	if (provider !== ANTIGRAVITY_PROVIDER) return undefined;
 	return (messages, record) => {
-		// A resumable conversation compacts by the model window: the usual token tail.
-		if (agyResumable(messages, instructions, resume)) return undefined;
+		// Always sized in bytes, also while resumable.
+		// (plan 035: a compaction ends the link, so the byte tail applies while resumable too.)
 		const prior = activeCompactionOf(messages);
 		const priorBytes = prior ? Buffer.byteLength(prior.content) : 0;
 		// What a compaction cannot remove (plan 022 part 3): the condensed lesson
@@ -313,7 +319,7 @@ async function maintain(deps: CompactionDeps, chatId: string, thresholdFactor = 
 }
 
 function unitCutDueFor(record: ChatRecord): boolean {
-	return record.tree ? unitCutDue(record.tree, record.messages) || passCutDue(record.messages) : false;
+	return record.tree ? unitCutDue(record.tree, record.messages) || recapCutDue(record.tree, record.messages) || passCutDue(record.messages) : false;
 }
 
 /** One summary + marker. Reads the record fresh, cuts, summarizes, inserts

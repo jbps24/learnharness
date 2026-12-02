@@ -231,7 +231,7 @@ describe("chat-handler antigravity resume-aware compaction gate", () => {
 			const deps = backgroundCompactionDeps(chatId);
 			assert.ok(deps, `${kind}/${model}: expected deps`);
 			assert.equal(deps.requestOverLimit!(messages), false, `${kind}/${model}: resumable chat must not trigger 160 KB byte rule`);
-			assert.equal(deps.keptTail!(messages), undefined, `${kind}/${model}: resumable chat must use token tail`);
+			assert.notEqual(deps.keptTail!(messages), undefined, `${kind}/${model}: resumable chat must use byte tail`);
 		}
 	});
 

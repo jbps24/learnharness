@@ -77,6 +77,7 @@ import { PlanBlock, PlanPopup, latestTree } from "@/components/plan-block";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
+import { useTurnStop } from "@/components/reading-position";
 import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, RotateCcwIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData, OwedNarrationData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
@@ -181,8 +182,6 @@ const GRADIENT_H = 96;
 // vs EXPAND_DIST absorbs trackpad drift.
 const COLLAPSE_DIST = 96;
 const EXPAND_DIST = 16;
-/** Plan 029: the gap between the scroller's top and an answer's first row at rest. */
-const READING_TOP_GAP = 16;
 
 /**
  * Server-sync channel for artifact renderers: the CENTRAL jobs poll in Chat
@@ -1273,20 +1272,15 @@ export function Chat({
 		const id = setInterval(() => setClockTick((n) => n + 1), 15_000);
 		return () => clearInterval(id);
 	}, []);
-	const learningMinutesNow = useMemo(
+	const clock = useMemo(
 		() =>
 			clockMounted
-				? learningMinutes(learningClock(nativeMessages, sideThread.threads, breakTimings(breakSettings), Date.now(), { turnRunning: localStream || turnInFlight }))
+				? learningClock(nativeMessages, sideThread.threads, breakTimings(breakSettings), Date.now(), { turnRunning: localStream || turnInFlight })
 				: undefined,
 		[nativeMessages, sideThread.threads, breakSettings, clockTick, clockMounted, localStream, turnInFlight],
 	);
-	const breakAway = useMemo(
-		() =>
-			clockMounted && kind !== "practice"
-				? learningClock(nativeMessages, sideThread.threads, breakTimings(breakSettings), Date.now(), { turnRunning: localStream || turnInFlight }).awayMs !== null
-				: false,
-		[nativeMessages, sideThread.threads, breakSettings, clockTick, clockMounted, kind, localStream, turnInFlight],
-	);
+	const learningMinutesNow = clock ? learningMinutes(clock) : undefined;
+	const breakAway = clock !== undefined && kind !== "practice" && clock.awayMs !== null;
 	const [breakPosting, setBreakPosting] = useState(false);
 	const [breakError, setBreakError] = useState<string | undefined>();
 	const answerBreak = (type: "take" | "skip" | "continue", toolCallId: string) =>
@@ -1542,39 +1536,8 @@ export function Chat({
 	};
 	// The armed stop of the running turn: the assistant ids drawn when it began,
 	// then the id of its first new assistant message. Null = nothing to stop.
-	const turnStop = useRef<{ known: Set<string>; rowId: string | null } | null>(null);
-	const turnStopFrame = useRef<number | null>(null);
-	useEffect(() => {
-		if (!turnRunning) { turnStop.current = null; return; }
-		if (!scrollContextRef.current?.isAtBottom) return; // not following: nothing moves
-		const known = new Set(readingLive.current.native.filter((m) => m.role === "assistant").map((m) => m.id));
-		turnStop.current = { known, rowId: null };
-		return () => { turnStop.current = null; };
-	}, [turnRunning]);
-	useEffect(() => {
-		const stop = turnStop.current;
-		if (!stop) return;
-		stop.rowId ??= nativeMessages.find((m) => m.role === "assistant" && !stop.known.has(m.id))?.id ?? null;
-		if (!stop.rowId || turnStopFrame.current !== null) return;
-		const tick = () => {
-			turnStopFrame.current = null;
-			const armed = turnStop.current;
-			const context = scrollContextRef.current;
-			const scroller = context?.scrollRef.current;
-			if (!armed?.rowId || !context || !scroller) return;
-			if (!context.isAtBottom) { turnStop.current = null; return; } // the learner's position wins
-			const row = answerRowOf(armed.rowId);
-			if (row && row.getBoundingClientRect().top - scroller.getBoundingClientRect().top <= READING_TOP_GAP) {
-				turnStop.current = null;
-				context.stopScroll();
-				window.dispatchEvent(new CustomEvent("lh:reading-position-rest"));
-				return;
-			}
-			turnStopFrame.current = requestAnimationFrame(tick);
-		};
-		turnStopFrame.current = requestAnimationFrame(tick);
-	}, [nativeMessages, turnRunning]);
-	useEffect(() => () => { if (turnStopFrame.current !== null) cancelAnimationFrame(turnStopFrame.current); }, []);
+	// Plan 032: it stays armed past the turn's end (see reading-position.ts).
+	useTurnStop({ turnRunning, nativeMessages, scrollContextRef, answerRowOf, landOnAnswerStart });
 	// Opening the lesson: once the record and the turns are in, land on the
 	// newest answer's first row (a hash target or a running turn win).
 	const openLanded = useRef(false);

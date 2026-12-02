@@ -69,8 +69,8 @@ describe("condenseLessonRecordPlan", () => {
 		const expected = [
 			"## Plan",
 			"- [visited] Normal equations (normeq)",
-			'    · 3 asked: 1 wrong, 1 own words, ungraded: "R a = r", 1 right',
-			'    · newest gap: explain — "State the normal equations." — own words, ungraded: "R a = r"',
+			"    · 3 asked: 1 wrong, 1 own words, 1 right",
+			'    · newest gap: check — "Which matrix is inverted?" — wrong (picked "R^T")',
 		].join("\n");
 
 		assert.equal(condenseLessonRecordPlan(input), expected);
@@ -275,8 +275,7 @@ describe("condenseLessonRecordPlan", () => {
 			"## Plan",
 			"Unit 1 · Linear prediction (current)",
 			"- [visited] Normal equations (normeq)",
-			'    · 2 asked: 1 own words, ungraded: "First paragraph line one line two Second paragraph.", 1 right',
-			'    · newest gap: explain — "State the normal equations." — own words, ungraded: "First paragraph line one line two Second paragraph."',
+			"    · 2 asked: 1 own words, 1 right",
 			"- [upcoming] Levinson-Durbin (levinson)",
 		].join("\n");
 
