@@ -278,6 +278,16 @@ function setTeachingStyle(chatId: string, teachingStyle: "overview-first"): void
 	writeChat(record);
 }
 
+function setArchived(id: string, archived: boolean, at: string): ChatRecord {
+	const record = getChat(id);
+	if (!record) throw new Error(`Chat not found: ${id}`);
+	if (archived) record.archivedAt = at;
+	else delete record.archivedAt;
+	writeChat(record);
+	emit("chats-changed", {});
+	return record;
+}
+
 export const chatStore: ChatStore = {
 	createChat,
 	getChat,
@@ -295,4 +305,5 @@ export const chatStore: ChatStore = {
 	getCourseMaterial,
 	setCourseMaterial,
 	setTeachingStyle,
+	setArchived,
 };

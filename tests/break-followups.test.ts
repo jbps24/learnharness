@@ -53,6 +53,7 @@ function makeChatStore(initial: ChatRecord): ChatStore {
 		getCourseMaterial: () => null,
 		setCourseMaterial: () => {},
 		setTeachingStyle: () => {},
+		setArchived: () => { throw new Error("unused"); },
 	};
 }
 

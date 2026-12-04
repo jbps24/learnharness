@@ -193,6 +193,8 @@ Source identity hashes the original path/name; safe folder-relative paths can be
 
 `graph/source-organization.json` holds display overrides and folder placement, not original file contents. Folder imports reconstruct directories containing supported files. Organization is separate from session-sidebar placement. Both the chains browser and practice’s node picker hide practice-session source rows; this is a read projection, not deletion of conversations, graph contributions or placements. Folder selection excludes those hidden sources. Empty source names are muted in place, using full contents rather than search-filtered counts. Ordinary chains-view selection selects sources/folders, including descendants hidden by search; practice can select finer-grained graph material.
 
+Archived sessions (`archivedAt`, set through `PUT app/api/chats/[id]/archive`) are a sidebar-only projection: they leave the main list for the collapsible Archive section at the bottom (one flat list, newest archived first; right-click menu: Archive / Unarchive), keep their folder placement, and everything else (graph, folder filter, practice, plugins) still lists them.
+
 Deleting sources removes their graph contributions while preserving knowledge supported elsewhere. Deleting conversations too is an explicit, unchecked-by-default option. Extraction/live-work preflights prevent conflicting deletion; filesystem failures can leave reported partial progress. Source organization uses validated operation-based updates. These guarantees are not a transaction across all graph/session files.
 
 ### Read model and other writers
@@ -223,6 +225,8 @@ Adapters use synchronous filesystem operations. JSONL reads skip corrupt/invalid
 Chats and graph-family files have separate version guards; absent stamps read as v1, and newer versions are refused. Positions are rebuildable and unstamped. Settings have their own version/sanitization policy. Format counters are not app versions. Golden fixtures exercise compatibility. Graph-store initialization removes retired ledgers, so importing stores is not a universally read-only inspection method.
 
 `/api/chats/:id/stream` is a turn/view stream. `/api/events` is a separate window-level notification stream: an ephemeral, process-local signal to fetch canonical data. [`SERVER_EVENT_TYPES`](../src/core/events.ts) is the event vocabulary. Consumers debounce and refetch on reconnect; notifications have no durable replay. A live turn's terminal controls settlement adoption so a notification fetch does not overwrite partial state. Settlement signals the end of work, not proof of a successful disk write.
+
+**Archive (plan 040).** `ChatRecord.archivedAt` / `ChatSummary.archivedAt` (ISO time; absent = not archived) is the sidebar's Archive mark. It is its own state, separate from folders, and not conversation activity: `ChatStore.setArchived(id, archived, at)` sets or removes it, leaves `updatedAt` unchanged, throws `Chat not found: <id>` for an unknown chat and emits `chats-changed`. `PUT app/api/chats/[id]/archive` takes `{ archived: boolean }` (unknown chat: 404 `Not found`; other body: 400 `Expected { archived: boolean }`) and answers `{ archivedAt }` (`null` after unarchiving).
 
 ## Host and providers
 

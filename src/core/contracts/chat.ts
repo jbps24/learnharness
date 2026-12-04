@@ -54,6 +54,8 @@ export interface ChatRecord {
 	courseMaterial?: CourseMaterial;
 	/** Replies replaced by Retry, kept for diagnosis, never shown and never sent to a model. */
 	retiredReplies?: RetiredReply[];
+	/** Set by the sidebar's Archive action; absent = not archived; not conversation activity. */
+	archivedAt?: string;
 	/** Schema version. Absence denotes version 1; writes stamp the current
 	 * supported version. Reads refuse records stamped newer than this build
 	 * so a downgraded app cannot rewrite an unsupported record. */
@@ -324,6 +326,8 @@ export interface ChatSummary {
 	pendingProblem: boolean;
 	/** Saved per-session model/thinking choices included in the list payload. */
 	settings?: ChatSettings;
+	/** Set by the sidebar's Archive action; absent = not archived. */
+	archivedAt?: string;
 }
 
 /** Session-list row combining a saved summary with live server state.

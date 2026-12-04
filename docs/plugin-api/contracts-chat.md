@@ -177,6 +177,7 @@ export interface ChatRecord {
     sideChats?: SideChatThread[];
     courseMaterial?: CourseMaterial;
     retiredReplies?: RetiredReply[];
+    archivedAt?: string;
     version?: number;
 }
 ```
@@ -200,6 +201,7 @@ export interface ChatRecord {
 - [sideChats](#chatrecord-sidechats)
 - [courseMaterial](#chatrecord-coursematerial)
 - [retiredReplies](#chatrecord-retiredreplies)
+- [archivedAt](#chatrecord-archivedat)
 - [version](#chatrecord-version)
 
 ### ChatRecord id
@@ -318,6 +320,14 @@ Replies replaced by Retry, kept for diagnosis, never shown and never sent to a m
 retiredReplies?: RetiredReply[];
 ```
 
+### ChatRecord archivedAt
+
+Set by the sidebar's Archive action; absent = not archived; not conversation activity.
+
+```ts
+archivedAt?: string;
+```
+
 ### ChatRecord version
 
 Schema version. Absence denotes version 1; writes stamp the current
@@ -408,6 +418,7 @@ export interface ChatSummary {
     pendingQuestion: boolean;
     pendingProblem: boolean;
     settings?: ChatSettings;
+    archivedAt?: string;
 }
 ```
 
@@ -425,6 +436,7 @@ export interface ChatSummary {
 - [pendingQuestion](#chatsummary-pendingquestion)
 - [pendingProblem](#chatsummary-pendingproblem)
 - [settings](#chatsummary-settings)
+- [archivedAt](#chatsummary-archivedat)
 
 ### ChatSummary id
 
@@ -495,6 +507,14 @@ Saved per-session model/thinking choices included in the list payload.
 
 ```ts
 settings?: ChatSettings;
+```
+
+### ChatSummary archivedAt
+
+Set by the sidebar's Archive action; absent = not archived.
+
+```ts
+archivedAt?: string;
 ```
 
 ## ExtractionRunUsage
