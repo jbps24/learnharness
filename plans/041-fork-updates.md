@@ -1,6 +1,6 @@
 # 041 — Fork updates: build `main` centrally, update the app from jbps24/learnharness
 
-Status: **approved** 2026-12-04 (owner approved the plan in session; forms: Part 1 light, Parts 2–3 full).
+Status: **done** 2026-12-04, all three parts green; installed 2026-12-04 18:06. Fork releases untested until fork Actions run again.
 
 ## Starting a session on this plan
 
@@ -165,7 +165,7 @@ Form: full
 
 | Part | Status |
 |---|---|
-| 1 CI only on main | not run |
-| 2 Fork release workflow | not run |
-| 3 In-app fork updater + docs | not run |
-| Build and install | not run |
+| 1 CI only on main | green (light), build-review/20261204-172234-041-part-1 |
+| 2 Fork release workflow | green (full), build-review/20261204-173009-041-part-2; gh in `publish` gets `--repo` (no checkout there); `package` timeout 60 min (implementer's calls) |
+| 3 In-app fork updater + docs | green (full), build-review/20261204-174238-041-part-3; rulings: `tests/automatic-updates.test.ts` fixture now a linux fork build; the `net.fetch` wiring in main.cjs is not covered by a test |
+| Build and install | installed 2026-12-04 18:06 (feed: jbps24, channel fork) |

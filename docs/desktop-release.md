@@ -58,6 +58,13 @@ npx electron-builder --linux --x64 --publish never # Linux
 - **Manual dispatch:** unsigned rehearsal installers retained as workflow artifacts for seven days. No signing secrets, release creation, or publication. macOS notarization is skipped; these are not production installers.
 - **Matching `v<package.json version>` tag:** gates, one shared draft-preparation job, three OS packaging/upload jobs, then read-only draft verification. Published/ambiguous existing releases fail preparation; same-ref runs serialize rather than cancelling uploads. macOS must sign/notarize. **The workflow never publishes the draft.**
 
+### Fork releases
+
+[Fork release](../.github/workflows/fork-release.yml) runs on `workflow_run` after [CI](../.github/workflows/ci.yml) completes for a push to `main` on `jbps24/learnharness`, only when CI succeeded. Same-group runs serialize (`fork-release`, never cancelled). Tags matching `v*-fork.*` are excluded from the upstream tag workflow above.
+
+- **Version:** `<package.json version>-fork.N` from [`scripts/fork-version.mjs`](../scripts/fork-version.mjs): N is the highest existing `v<base>-fork.N` tag (drafts included) plus one, and restarts at 1 when the base changes. The package job runs `npm pkg set version=…` in its checkout only, before the build, so `LH_VERSION` carries the fork version. Nothing is committed.
+- **Jobs:** `draft` creates a draft prerelease with generated notes at the CI-tested commit; `package` builds Mac arm64 (dmg + zip + blockmap) and Linux x64 (AppImage + deb) unsigned (`-c.mac.notarize=false`, no secrets) and uploads them plus the `fork-mac.yml` / `fork-linux.yml` feeds (`channel: fork` in `electron-builder.yml`); `publish` checks that every asset and both feeds exist, then `gh release edit --draft=false --prerelease`. A missing asset leaves the draft unpublished.
+
 ### Draft verification
 
 [`scripts/verify-release.ts`](../scripts/verify-release.ts) runs after all packaging jobs. It requires one draft matched by `v<version>` or bare `<version>`, refusing zero/two matches or a published match. Bare-version matches warn because later runs could split assets across tags.
@@ -108,3 +115,13 @@ Packaged apps check at startup and every 24 hours by default, download automatic
 Sources: [`electron/main.cjs`](../electron/main.cjs), [`preload.cjs`](../electron/preload.cjs), [`update-settings.tsx`](../components/settings/update-settings.tsx).
 
 After stable publication, [`notify-website.yml`](../.github/workflows/notify-website.yml) dispatches the tag to the website using `WEBSITE_DISPATCH_TOKEN`. Drafts/prereleases do not trigger it. HTTP 204 means the website update was queued, not deployed or publicly verified.
+
+## Fork releases (jbps24/learnharness)
+
+- **Trigger:** CI success on a push to `main` starts `fork-release.yml`: draft → package → publish as prerelease (see "Fork releases" above).
+- **Versioning:** `<base>-fork.N` (`0.7.0-fork.3`); N counts up per release and restarts at 1 when an upstream merge changes the base.
+- **Channel:** fork builds (version matches `X.Y.Z-fork.N`) set electron-updater's `channel = "fork"`, `allowDowngrade = false`, `allowPrerelease = true`, and read `fork-mac.yml` / `fork-linux.yml`. Release notes link to `https://github.com/jbps24/learnharness/releases/tag/v<version>`.
+- **Mac self-swap (no Squirrel, no Developer ID):** electron-updater only checks (`autoDownload = false`). [`mac-self-update.cjs`](../electron/mac-self-update.cjs) downloads the zip from the release, verifies its sha512 against the feed, unpacks it with `ditto`, checks `CFBundleIdentifier` (`com.learnharness.LearnHarness`) and `codesign --verify --deep --strict`, and stages it under `userData/fork-update`. On Restart (after stopping the server) or on quit, a detached `/bin/sh` helper ([`HELPER_SCRIPT`](../electron/fork-update.cjs)) waits for the app to exit, moves the bundle to `.lh-old`, copies the staged app in, clears quarantine, and relaunches only for Restart. A failed copy restores the old bundle. The app must live in a writable folder and not be translocated (move it to Applications); otherwise the status is an error and nothing is downloaded.
+- **Linux:** electron-updater downloads (`autoDownload`) and installs on quit or Restart, as for upstream builds.
+- **Local builds never update:** any other version (e.g. `scripts/install-app.sh`, plain `0.7.0`) reports `disabled` with reason `local-build`; there is no check, timer or menu check, and Settings shows "This is a local build; it doesn't update itself."
+- **First install:** the first fork release is installed by hand (download the dmg or AppImage from the release); later ones update in-app.
