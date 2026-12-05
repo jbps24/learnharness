@@ -17,7 +17,8 @@ import { Hint } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
+import { SidebarArchive } from "@/components/sidebar-archive";
+import { archivedSessions, buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
 import { useSourceDirectory } from "@/components/source-directory";
 import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, SIDEBAR_COMPACT_ROW, sidebarNameFont, sidebarRail, sidebarRowBox, useOpenFolders, useSidebarDrop } from "@/components/sidebar-folders";
 import { useAppearance } from "@/components/settings/appearance";
@@ -420,8 +421,9 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
  *  snapshot, persisted in localStorage, defaulting to All. */
 export type SessionKindFilter = "teach" | "all" | "practice";
 const KIND_FILTER_KEY = "lh:session-kind-filter";
+const ARCHIVE_OPEN_KEY = "lh:archive-open";
 
-function SessionsSidebar() {
+export function SessionsSidebar() {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
 	const { open, toggle } = useSidebar();
@@ -548,12 +550,30 @@ function SessionsSidebar() {
 	}, [searching, query, openFolders, setFolderOpen]);
 	const tree = useMemo(() => {
 		if (!chats) return null;
-		const include = kindFilter === "all" ? undefined : (c: ChatListItem) => (c.kind ?? "teach") === kindFilter;
+		const include = (c: ChatListItem) => !c.archivedAt && (kindFilter === "all" || (c.kind ?? "teach") === kindFilter);
 		return buildSessionTree(chats, organization, { query, include });
 	}, [chats, kindFilter, organization, query]);
 	const rows = useMemo(() => tree && flattenSessionTree(tree, isFolderOpen), [tree, isFolderOpen]);
-	// The keyboard walk follows the visible session rows in tree order.
-	const shown = useMemo(() => rows?.flatMap((r) => r.type === "session" ? [r.session] : []) ?? null, [rows]);
+	// Archived chats (plan 040) leave the tree for the Archive section.
+	const archived = useMemo(() => archivedSessions(chats ?? [], {
+		query,
+		include: kindFilter === "all" ? undefined : (c: ChatListItem) => (c.kind ?? "teach") === kindFilter,
+	}), [chats, kindFilter, query]);
+	const [archiveOpen, setArchiveOpen] = useState(false);
+	useEffect(() => {
+		try { setArchiveOpen(window.localStorage.getItem(ARCHIVE_OPEN_KEY) === "1"); } catch { /* storage denied: collapsed */ }
+	}, []);
+	const toggleArchive = useCallback(() => {
+		const next = !archiveOpen;
+		setArchiveOpen(next);
+		try { window.localStorage.setItem(ARCHIVE_OPEN_KEY, next ? "1" : "0"); } catch { /* storage denied */ }
+	}, [archiveOpen]);
+	const archiveShown = archiveOpen || query.trim() !== "";
+	// The keyboard walk follows the visible session rows in tree order, then the open Archive section.
+	const shown = useMemo(() => rows ? [
+		...rows.flatMap((r) => r.type === "session" ? [r.session] : []),
+		...(archiveShown ? archived : []),
+	] : null, [rows, archived, archiveShown]);
 
 	const refreshInFlightRef = useRef(false);
 	const refresh = useCallback(async () => {
@@ -662,8 +682,8 @@ function SessionsSidebar() {
 	const listRef = useRef<HTMLDivElement>(null);
 
 	/* ── Wave 6 chunk A: context menu + inline rename + deletion ──
-	   Right-click a session row → MenuShell: the two management actions
-	   first (owner ruling), then — below a hairline — the extraction
+	   Right-click a session row → MenuShell: the management actions
+	   first (owner ruling 2026-12-04: Rename, Archive, Export, Delete), then — below a hairline — the extraction
 	   coverage block (owner-locked redesign 2026-09-24, order refined
 	   2026-09-24: Rename/Delete on top, the numbers + manual Extract
 	   affordance at the bottom). The anchor is the row that was
@@ -719,6 +739,29 @@ function SessionsSidebar() {
 			console.error("rename failed:", err); // keep the old title
 		}
 	}, []);
+
+	// Archive / unarchive (plan 040): patch the list optimistically, PUT, and
+	// re-read the list when the write fails.
+	const setArchived = useCallback(async (id: string, archived: boolean) => {
+		const stamp = new Date().toISOString();
+		setChats((prev) => (prev ? prev.map((c) => {
+			if (c.id !== id) return c;
+			if (archived) return { ...c, archivedAt: stamp };
+			const { archivedAt: _removed, ...rest } = c;
+			return rest;
+		}) : prev));
+		try {
+			const res = await fetch(`/api/chats/${id}/archive`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ archived }),
+			});
+			if (!res.ok) throw new Error(`archive failed: ${res.status}`);
+		} catch (err) {
+			console.error("archive failed:", err);
+			void refresh();
+		}
+	}, [refresh]);
 
 	// Delete success: patch the list instantly (the poll is the backstop),
 	// navigate home if the open session died (the chat view unmounts —
@@ -828,13 +871,9 @@ function SessionsSidebar() {
 		setDeletingFolder({ id, name: folder.name, copy, scope });
 	};
 
-	const renderTree = (nodes: SessionTreeNode<ChatListItem>[], depth: number): React.ReactNode => nodes.map((node, index) => {
-		if (node.type === "session") {
-			const c = node.session;
-			const placedIn = organization ? placementOf(organization, c.id)?.folderId ?? null : null;
-			return (
-				<SourceDragRow key={c.id} kind="source" id={c.id} name={c.title} enabled={Boolean(organization) && renamingId !== c.id}
-					className="relative" style={{ marginLeft: sidebarRowBox(depth).marginLeft }} {...folderDrop.dropProps(placedIn)}>
+	// One session row (rename swap, row, course files): shared by the tree and the Archive section.
+	const renderSessionBody = (c: ChatListItem, depth: number): React.ReactNode => (
+		<>
 					{renamingId === c.id ? (
 						<RenameRow
 							chat={c}
@@ -858,6 +897,17 @@ function SessionsSidebar() {
 						/>
 					)}
 					<SessionCourseFiles chatId={c.id} active={pathname === `/chat/${c.id}`} />
+		</>
+	);
+
+	const renderTree = (nodes: SessionTreeNode<ChatListItem>[], depth: number): React.ReactNode => nodes.map((node, index) => {
+		if (node.type === "session") {
+			const c = node.session;
+			const placedIn = organization ? placementOf(organization, c.id)?.folderId ?? null : null;
+			return (
+				<SourceDragRow key={c.id} kind="source" id={c.id} name={c.title} enabled={Boolean(organization) && renamingId !== c.id}
+					className="relative" style={{ marginLeft: sidebarRowBox(depth).marginLeft }} {...folderDrop.dropProps(placedIn)}>
+					{renderSessionBody(c, depth)}
 				</SourceDragRow>
 			);
 		}
@@ -1113,7 +1163,7 @@ function SessionsSidebar() {
 					)}
 					{rows === null ? (
 						<div className="px-4 py-4 text-xs text-muted-foreground">Loading…</div>
-					) : rows.length === 0 && (
+					) : rows.length === 0 && archived.length === 0 && (
 						<div className="px-4 py-4 text-xs text-muted-foreground">
 							{query.trim() ? "No sessions match." : "No sessions yet."}
 						</div>
@@ -1124,6 +1174,11 @@ function SessionsSidebar() {
 							className={cn("min-h-16 flex-1 transition-colors", folderDrop.dropTarget === null && "bg-accent/30")}
 							{...folderDrop.dropProps(null)} />
 					)}
+					<SidebarArchive count={archived.length} open={archiveShown} onToggle={toggleArchive}>
+						{archived.map((c) => (
+							<div key={c.id} className="relative">{renderSessionBody(c, 0)}</div>
+						))}
+					</SidebarArchive>
 				</OverlayScrollArea>
 
 					{/* Background agents (owner, sidebar round): the section is
@@ -1152,8 +1207,8 @@ function SessionsSidebar() {
 				</div>
 
 				{/* The context menu (wave 6 + the extraction-UX redesign): the
-				    coverage block above, then exactly two management actions
-				    (owner ruling — no more). MenuShell owns placement/focus/arrow
+				    coverage block above, then the management actions (owner
+				    ruling 2026-12-04: Rename, Archive, Export, Delete). MenuShell owns placement/focus/arrow
 				    cycling; the dismissal effect above owns the contract. */}
 				{ctxChatId !== null && (
 					<MenuShell onClose={() => { setCtxChatId(null); return "closed"; }}
@@ -1162,8 +1217,8 @@ function SessionsSidebar() {
 						preferredSide="down"
 						menuClass="flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
 					>
-						{/* The two management actions first, then the extraction block
-						    (owner refinement round, 2026-09-24): Rename/Delete stay at the
+						{/* The management actions first, then the extraction block
+						    (owner refinement round, 2026-09-24): Rename/Archive/Export/Delete stay at the
 						    top, the coverage numbers + Extract affordance sit below the
 						    hairline — the block is info + a stateful affordance, the
 						    actions above it. Fetched on menu open (the block mounts WITH
@@ -1178,6 +1233,18 @@ function SessionsSidebar() {
 							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
 						>
 							Rename
+						</button>
+						<button
+							type="button"
+							data-testid="ctx-archive"
+							onClick={() => {
+								const chatId = ctxChatId;
+								setCtxChatId(null);
+								if (chatId !== null) void setArchived(chatId, !chats?.find((c) => c.id === chatId)?.archivedAt);
+							}}
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
+						>
+							{chats?.find((c) => c.id === ctxChatId)?.archivedAt ? "Unarchive" : "Archive"}
 						</button>
 						{/* Export as Markdown (owner, release polish 2026-10-06): the
 					    session-markdown engine's user-facing debut — same-origin

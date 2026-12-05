@@ -79,26 +79,18 @@ function fakeSequence(sequence: FakeStep[]) {
 		].join("\n") + "\n";
 
 		if (step.hold) {
-			const child = spawn(process.execPath, ["-e", "process.stdin.resume(); setInterval(() => {}, 1000);"], { stdio: "pipe" });
-			void step.hold.then(() => {
-				child.stdout.push(lines);
-				child.stdout.push(null);
-				child.kill("SIGTERM");
-			});
-			// Replace child with a process that writes lines and exits once hold resolves.
-			child.kill("SIGKILL");
+			const releasePath = path.join(tmpdir(), `agy-hold-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 			const gated = spawn(
 				process.execPath,
 				[
 					"-e",
 					`const fs = require('fs'); process.stdin.resume(); process.stdin.on('data', () => {});` +
-					`const timer = setInterval(() => {}, 1000);` +
-					`process.on('SIGUSR1', () => { clearInterval(timer); process.stdout.write(${JSON.stringify(lines)}); process.exit(${step.code ?? 0}); });`,
+					`const timer = setInterval(() => { if (!fs.existsSync(${JSON.stringify(releasePath)})) return; clearInterval(timer); try { fs.unlinkSync(${JSON.stringify(releasePath)}); } catch {} process.stdout.write(${JSON.stringify(lines)}, () => process.exit(${step.code ?? 0})); }, 10);`,
 				],
 				{ stdio: "pipe" },
 			);
 			void step.hold.then(() => {
-				gated.kill("SIGUSR1");
+				fs.writeFileSync(releasePath, "1");
 			});
 			return gated;
 		}

@@ -14,6 +14,10 @@ import type { SelectionAction } from "./selection-toolbar";
 import type { SideThreadAnchor, SideThreadOpenArgs, SideThreadState } from "./use-side-thread";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { parseSidePanelWidth, SIDE_PANEL_DEFAULT_WIDTH, SIDE_PANEL_MIN_WIDTH, sidePanelMaxWidth, sidePanelWidth } from "./side-panel-width";
+
+const SIDE_PANEL_WIDTH_KEY = "lh:side-panel-width";
+const SIDE_PANEL_KEY_STEP = 16;
 
 /** Ask always opens the selected teaching segment's ONE conversation. Cite
  * is an independent action that inserts a chip into the main/thinking field. */
@@ -284,5 +288,91 @@ export function SideThreadPopover({ state, chatId, composer, ...handlers }: { st
 	</div>;
 }
 export function SideThreadPanel({ children }: { children: ReactNode }) {
-	return <aside aria-label="Side question" data-testid="side-thread-panel" className="flex w-[22rem] shrink-0 flex-col border-l border-border bg-background p-3">{children}</aside>;
+	/* WIDTH (plan 039): px, remembered in localStorage; the row width only
+	   limits what is shown, never what is stored. */
+	const asideRef = useRef<HTMLElement>(null);
+	const [stored, setStored] = useState(SIDE_PANEL_DEFAULT_WIDTH);
+	const [rowWidth, setRowWidth] = useState(0);
+	const [dragWidth, setDragWidth] = useState<number | null>(null);
+	const rowRef = useRef(0);
+	const stopDragRef = useRef<(() => void) | null>(null);
+	useEffect(() => {
+		try { setStored(parseSidePanelWidth(window.localStorage.getItem(SIDE_PANEL_WIDTH_KEY))); } catch { /* storage denied: default */ }
+		const parent = asideRef.current?.parentElement;
+		let observer: ResizeObserver | null = null;
+		if (parent) {
+			const measure = () => { rowRef.current = parent.clientWidth; setRowWidth(parent.clientWidth); };
+			measure();
+			observer = new ResizeObserver(measure);
+			observer.observe(parent);
+		}
+		return () => {
+			observer?.disconnect();
+			stopDragRef.current?.();
+		};
+	}, []);
+	const width = dragWidth ?? sidePanelWidth(stored, rowWidth);
+	const commit = (next: number) => {
+		setStored(next);
+		try { window.localStorage.setItem(SIDE_PANEL_WIDTH_KEY, String(next)); } catch { /* storage denied */ }
+	};
+	const reset = () => {
+		setStored(SIDE_PANEL_DEFAULT_WIDTH);
+		try { window.localStorage.removeItem(SIDE_PANEL_WIDTH_KEY); } catch { /* storage denied */ }
+	};
+	const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+		stopDragRef.current?.();
+		const startX = e.clientX;
+		const startWidth = width;
+		let latest = startWidth;
+		try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* not capturable */ }
+		const onMove = (ev: Event) => {
+			latest = sidePanelWidth(startWidth + startX - (ev as PointerEvent).clientX, rowRef.current);
+			setDragWidth(latest);
+		};
+		const stop = () => {
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", onUp);
+			window.removeEventListener("pointercancel", onUp);
+			stopDragRef.current = null;
+		};
+		const onUp = () => {
+			stop();
+			setDragWidth(null);
+			commit(latest);
+		};
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", onUp);
+		window.addEventListener("pointercancel", onUp);
+		stopDragRef.current = stop;
+	};
+	const onHandleKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+		if (e.key === "Home") {
+			e.preventDefault();
+			reset();
+			return;
+		}
+		if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+		e.preventDefault();
+		commit(sidePanelWidth(width + (e.key === "ArrowLeft" ? SIDE_PANEL_KEY_STEP : -SIDE_PANEL_KEY_STEP), rowWidth));
+	};
+	const max = sidePanelMaxWidth(rowWidth);
+	return (
+		<aside ref={asideRef} aria-label="Side question" data-testid="side-thread-panel" style={{ width }} className="relative flex shrink-0 flex-col border-l border-border bg-background p-3">
+			<div
+				role="separator"
+				aria-orientation="vertical"
+				aria-label="Resize side question"
+				aria-valuenow={width}
+				aria-valuemin={SIDE_PANEL_MIN_WIDTH}
+				aria-valuemax={Number.isFinite(max) ? max : undefined}
+				tabIndex={0}
+				onPointerDown={startDrag}
+				onKeyDown={onHandleKey}
+				onDoubleClick={reset}
+				className={`lh-no-drag absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none hover:bg-accent focus-visible:bg-accent focus-visible:outline-none${dragWidth !== null ? " bg-accent" : ""}`}
+			/>
+			{children}
+		</aside>
+	);
 }

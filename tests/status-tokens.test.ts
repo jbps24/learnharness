@@ -10,11 +10,12 @@ import { describe, it } from "node:test";
 
 describe("status colors are theme tokens", () => {
 	it("no red/green/amber palette class is left under components/ or app/", () => {
+		// -w, not \b: macOS git grep -E ignores \b, which made this pass locally while CI failed.
 		let out = "";
 		try {
 			out = execFileSync(
 				"git",
-				["grep", "--untracked", "-n", "-E", "\\b(text|bg|border|fill|stroke|ring)-(red|green|amber)-[0-9]{3}", "--", "components", "app"],
+				["grep", "--untracked", "-n", "-w", "-E", "(text|bg|border|fill|stroke|ring)-(red|green|amber)-[0-9]{3}", "--", "components", "app"],
 				{ cwd: new URL("..", import.meta.url), encoding: "utf8" },
 			).trim();
 		} catch (e) {

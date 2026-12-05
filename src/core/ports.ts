@@ -105,6 +105,8 @@ export interface ChatStore {
 	setCourseMaterial(chatId: string, material: CourseMaterial): void;
 	/** Mark a running session overview-first (plan 024). Silent, not conversation activity. */
 	setTeachingStyle(chatId: string, teachingStyle: "overview-first"): void;
+	/** Mark a session archived or unarchived; not conversation activity. */
+	setArchived(id: string, archived: boolean, at: string): ChatRecord;
 }
 
 // ─── GraphStore — the append-only evidence ledgers (data/graph) ──────────────

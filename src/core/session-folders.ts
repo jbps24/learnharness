@@ -220,3 +220,21 @@ export function graphFolderVisibleIds(input: {
 	}
 	return visible;
 }
+
+export function archivedSessions<T extends SidebarSession & { archivedAt?: string }>(
+	sessions: readonly T[],
+	options: { query: string; include?: (session: T) => boolean },
+): T[] {
+	const query = options.query.trim();
+	const scored: { session: T; archivedAt: string; score: number }[] = [];
+	for (const session of sessions) {
+		if (!session.archivedAt) continue;
+		if (options.include && !options.include(session)) continue;
+		const score = query ? fuzzyScore(query, session.title) : 0;
+		if (score === null) continue;
+		scored.push({ session, archivedAt: session.archivedAt, score });
+	}
+	scored.sort((a, b) => (query && a.score !== b.score ? b.score - a.score : 0)
+		|| b.archivedAt.localeCompare(a.archivedAt) || a.session.id.localeCompare(b.session.id));
+	return scored.map((entry) => entry.session);
+}

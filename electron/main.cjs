@@ -474,13 +474,14 @@ const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 let autoUpdater = null; // electron-updater's, packaged builds only
 // Observational only: this snapshot NEVER gates a check, download or install.
 // The revision lets late subscribers reject an older in-flight IPC snapshot.
-let updateState = { status: "idle", version: null, revision: 0 };
+let updateState = { status: "idle", version: null, reason: null, revision: 0 };
+let macSelfUpdate = null; // darwin fork builds: downloads and swaps the bundle itself
 
-function reportUpdateStatus(status, version = null) {
+function reportUpdateStatus(status, version = null, reason = null) {
 	try {
 		// A later check/error must not hide an update already staged for quit.
 		if (updateState.status === "downloaded" && status !== "downloaded") return;
-		updateState = { status, version: typeof version === "string" ? version : null, revision: updateState.revision + 1 };
+		updateState = { status, version: typeof version === "string" ? version : null, reason, revision: updateState.revision + 1 };
 		for (const win of BrowserWindow.getAllWindows()) {
 			try {
 				win.webContents.send("lh:update-status", updateState);
@@ -533,6 +534,11 @@ function installUpdateNow() {
 	} catch {
 		/* already dead */
 	}
+	if (process.platform === "darwin" && macSelfUpdate) {
+		macSelfUpdate.install({ relaunch: true });
+		app.quit();
+		return;
+	}
 	autoUpdater?.quitAndInstall();
 }
 
@@ -540,6 +546,12 @@ function setupAutoUpdater() {
 	if (!app.isPackaged) {
 		log("auto-update: dev build — updater disabled");
 		reportUpdateStatus("disabled");
+		return;
+	}
+	const { isForkVersion, canSwap, bundleFromExec } = require("./fork-update.cjs");
+	if (!isForkVersion(app.getVersion())) {
+		log("auto-update: local build — updater disabled");
+		reportUpdateStatus("disabled", null, "local-build");
 		return;
 	}
 	try {
@@ -554,8 +566,12 @@ function setupAutoUpdater() {
 		autoUpdater.setFeedURL({ provider: "generic", url: feed });
 		log(`auto-update: LH_UPDATE_FEED override → ${feed}`);
 	}
-	autoUpdater.autoDownload = true;
-	autoUpdater.autoInstallOnAppQuit = true;
+	autoUpdater.channel = "fork";
+	autoUpdater.allowDowngrade = false; // setting a channel turns it on
+	autoUpdater.allowPrerelease = true;
+	const mac = process.platform === "darwin";
+	autoUpdater.autoDownload = !mac;
+	autoUpdater.autoInstallOnAppQuit = !mac;
 	// Route every updater log line through the shell's own log (userData/
 	// logs/main.log) — feed failures must be diagnosable after the fact.
 	autoUpdater.logger = {
@@ -565,7 +581,44 @@ function setupAutoUpdater() {
 		error: (m) => log(`updater error: ${m}`),
 	};
 	autoUpdater.on("checking-for-update", () => reportUpdateStatus("checking"));
-	autoUpdater.on("update-available", (info) => reportUpdateStatus("downloading", info?.version));
+	if (mac) {
+		const { createMacSelfUpdate } = require("./mac-self-update.cjs");
+		const { promisify } = require("node:util");
+		const bundlePath = bundleFromExec(process.execPath);
+		macSelfUpdate = createMacSelfUpdate({
+			fetch: (url) => require("electron").net.fetch(url),
+			fs,
+			execFile: promisify(require("node:child_process").execFile),
+			spawn,
+			cacheDir: path.join(app.getPath("userData"), "fork-update"),
+			bundlePath,
+			pid: process.pid,
+			log,
+		});
+		autoUpdater.on("update-available", (info) => {
+			if (!canSwap(bundlePath, fs.accessSync)) {
+				log(`auto-update: cannot replace ${bundlePath}; move LearnHarness to Applications`);
+				reportUpdateStatus("error");
+				return;
+			}
+			reportUpdateStatus("downloading", info?.version);
+			macSelfUpdate.download(info).then(
+				() => {
+					log(`update downloaded: ${info?.version} — banner shown`);
+					reportUpdateStatus("downloaded", info?.version);
+				},
+				(err) => {
+					log(`updater error: ${err?.message ?? err}`);
+					reportUpdateStatus("error");
+				},
+			);
+		});
+		app.on("will-quit", () => {
+			macSelfUpdate.install({ relaunch: false });
+		});
+	} else {
+		autoUpdater.on("update-available", (info) => reportUpdateStatus("downloading", info?.version));
+	}
 	autoUpdater.on("update-not-available", () => reportUpdateStatus("up-to-date"));
 	autoUpdater.on("update-downloaded", (info) => {
 		log(`update downloaded: ${info?.version} — banner shown`);

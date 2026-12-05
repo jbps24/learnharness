@@ -511,7 +511,7 @@ export function PlanDiagram({
 							strokeWidth={STROKE_W}
 						/>
 						{overviewMissIds?.has(n.id) && (
-								<circle cx={w} cy={0} r={4} className="fill-amber-500">
+								<circle cx={w} cy={0} r={4} className="fill-warning">
 									<title>Missed in the overview pass</title>
 								</circle>
 							)}

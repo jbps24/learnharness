@@ -47,6 +47,7 @@ function makeMemoryChatStore(): ChatStore {
 		getCourseMaterial: () => null,
 		setCourseMaterial: () => {},
 		setTeachingStyle: () => {},
+		setArchived: () => { throw new Error("unused"); },
 	};
 }
 

@@ -10,12 +10,14 @@ export type UpdateState = {
 	status: "idle" | "checking" | "downloading" | "up-to-date" | "downloaded" | "error" | "disabled";
 	version: string | null;
 	revision: number;
+	reason?: "local-build" | null;
 };
 
 export const APP_VERSION = process.env.LH_VERSION ?? "";
 const HOMEPAGE = process.env.LH_HOMEPAGE ?? "";
 export const MANUAL_UPDATE_HINT = "Checking downloads available updates. Downloaded updates install when you quit the app.";
 export const AUTO_UPDATE_HINT = "Check at startup and every 24 hours. Turning this off does not stop updates already in progress or ready to install.";
+export const LOCAL_BUILD_TEXT = "This is a local build; it doesn't update itself.";
 const UPDATE_ERROR = "Couldn’t check for updates. Try again later.";
 
 /** Subscribe before requesting the snapshot. IPC replies and pushes can
@@ -51,8 +53,14 @@ export function updateStatusText(state: UpdateState | null): string | null {
 		case "up-to-date": return "No newer version was found at the last check.";
 		case "downloaded": return `${state.version ? `Version ${state.version}` : "An update"} is ready. It will install when you quit the app.`;
 		case "error": return UPDATE_ERROR;
+		case "disabled": return state.reason === "local-build" ? LOCAL_BUILD_TEXT : null;
 		default: return null;
 	}
+}
+
+export function releaseNotesUrl(version: string, homepage: string): string | null {
+	if (/^\d+\.\d+\.\d+-fork\.\d+$/.test(version)) return `https://github.com/jbps24/learnharness/releases/tag/v${version}`;
+	return version && homepage ? `${homepage}/releases/tag/v${version}` : null;
 }
 
 /** Version information is useful everywhere; update controls only belong
@@ -75,7 +83,7 @@ export function UpdateSettings({
 	const busy = state?.status === "checking" || state?.status === "downloading";
 	const status = state?.status === "downloaded" ? updateStatusText(state)
 		: failed || checkFailed ? UPDATE_ERROR : updateStatusText(state);
-	const releaseNotes = version && homepage ? `${homepage}/releases/tag/v${version}` : null;
+	const releaseNotes = releaseNotesUrl(version, homepage);
 	const check = () => {
 		setCheckFailed(false);
 		void window.lh?.checkForUpdates?.().catch(() => setCheckFailed(true));
