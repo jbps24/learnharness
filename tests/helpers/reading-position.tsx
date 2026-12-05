@@ -55,7 +55,9 @@ Object.assign(dom.window, {
 	}),
 	requestAnimationFrame: (cb: (t: number) => void) => setTimeout(() => cb(Date.now()), 0),
 	cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
-	getComputedStyle: () => ({ getPropertyValue: () => "", overflowY: "visible" }),
+	// The transcript scroller reports itself scrollable, as in the app's CSS, so
+	// use-stick-to-bottom's wheel handler finds it (learnerScrollTo below).
+	getComputedStyle: (el: unknown) => ({ getPropertyValue: () => "", overflowY: "visible", overflow: el === activeLayout?.scroller ? "auto" : "visible" }),
 });
 Object.assign(globalThis, {
 	window: dom.window,
@@ -163,7 +165,15 @@ function bindLayout(host: HTMLElement, startScrollTop: number): Layout {
 		bottom: max,
 		rowTop: (id) => (state.boxes.get(id)?.top ?? 0) - state.scrollTop,
 		learnerScrollTo: (top) => {
-			state.scrollTop = Math.max(0, Math.min(top, max()));
+			const next = Math.max(0, Math.min(top, max()));
+			// A learner scrolls with a wheel or trackpad: the wheel event comes
+			// before the scroll. use-stick-to-bottom stops following on an upward
+			// wheel at once; a bare scroll event is only judged 1 ms later, after
+			// a pending follow frame may already have moved the view.
+			const wheel = new dom.Event("wheel");
+			Object.defineProperty(wheel, "deltaY", { value: next - state.scrollTop });
+			scroller.dispatchEvent(wheel);
+			state.scrollTop = next;
 			scroller.dispatchEvent(new dom.Event("scroll"));
 		},
 		grew: async (ms = 300) => {
