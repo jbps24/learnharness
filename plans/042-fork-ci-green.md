@@ -1,6 +1,6 @@
 # 042 — Fork CI green (Windows label smoke, palette tokens)
 
-Status: **approved** 2026-12-05 (owner approved both parts inline in session).
+Status: **done** 2026-12-05, both parts inline; gates green (7461 pass, lint 0 errors).
 
 ## Context
 
@@ -36,6 +36,6 @@ Form: inline
 
 | Part | Status |
 |---|---|
-| 1 Upstream smoke fix | not run |
-| 2 Palette tokens | not run |
+| 1 Upstream smoke fix | done (inline), cherry-pick ad4f2179; proof is the next fork CI Windows job |
+| 2 Palette tokens | done (inline); test seen red on macOS with `-w`, then green |
 | Build and install | not run |
