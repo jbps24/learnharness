@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { parseHTML } from "linkedom";
-import { DEFAULT_THEME, DRAW_STATUS_MIN, kbdEventForAction, type LhMessage } from "../src/core/index.ts";
+import { DEFAULT_THEME, kbdEventForAction, type LhMessage } from "../src/core/index.ts";
 import { AppearanceProvider } from "../components/settings/appearance.tsx";
 import { SessionFind, SESSION_FIND_ACTIVE_HIGHLIGHT, SESSION_FIND_HIGHLIGHT } from "../components/session-find.tsx";
 import type { SessionScrollContext } from "../components/session-navigation.tsx";
@@ -277,44 +277,6 @@ describe("SessionFind header dropdown", () => {
 			input.dispatchEvent(new KeyEventCtor("keydown", { key: "Enter", shiftKey: true, bubbles: true }));
 		});
 		assert.match(dropdownText(headerHost), /\b2\/2\b/, "Shift+Enter wraps to older");
-	});
-
-	// plan 003 part 5 §5: hit with sourceMessageId in earlier history dispatches lh:draw-to-message and shows Drawing earlier history… when size >= DRAW_STATUS_MIN
-	it("a hit in the earlier history dispatches lh:draw-to-message", async () => {
-		const padding = "x".repeat(DRAW_STATUS_MIN);
-		const messages = [
-			userMsg("m-early", `Early needle ${padding}`),
-			assistantMsg("m-late", "Recent message"),
-		];
-		const dispatched: Array<{ messageId?: string }> = [];
-		const onDraw = (event: Event) => {
-			dispatched.push((event as CustomEvent<{ messageId?: string }>).detail);
-		};
-		dom.window.addEventListener("lh:draw-to-message", onDraw);
-		try {
-			const { headerHost } = await mountFind({
-				messages,
-				drawnStart: 1,
-				scopeHtml: `<div data-find-part="m-late-t0">Recent message</div>`,
-			});
-			await act(async () => {
-				headerHost.querySelector<HTMLButtonElement>('[data-testid="find-open"]')!.click();
-			});
-			const input = headerHost.querySelector<HTMLInputElement>('input[aria-label="Find in session"]')!;
-			await act(async () => {
-				setInputValue(input, "needle");
-				await wait(240);
-			});
-
-			assert.equal(dispatched.length, 1);
-			assert.equal(dispatched[0]?.messageId, "m-early");
-			assert.match(
-				headerHost.querySelector('[data-testid="session-find"]')?.textContent ?? "",
-				/Drawing earlier history…/,
-			);
-		} finally {
-			dom.window.removeEventListener("lh:draw-to-message", onDraw);
-		}
 	});
 
 	// plan 003 part 5 §5: hit in a collapsed, already-revealed explanation dispatches lh:find-reveal

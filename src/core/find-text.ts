@@ -19,6 +19,8 @@ export interface FindInput {
 	sideThreads: readonly SideChatThread[];
 	/** The pending question in the dock is visible (not behind the reveal gate, or revealed). */
 	pendingQuestionVisible: boolean;
+	/** Index of the first drawn native message; earlier ones are not searched (default 0 = all). */
+	drawnStart?: number;
 }
 
 export type FindUnitKind =
@@ -203,11 +205,16 @@ export function findUnits(input: FindInput): FindUnit[] {
 	const unitOf = new Map<string, { index: number; title: string } | null>();
 	const timeOf = new Map<string, number>();
 
-	for (const m of native) {
+	const drawnStart = input.drawnStart ?? 0;
+	const indexOf = new Map<string, number>();
+	for (const [i, m] of native.entries()) indexOf.set(m.id, i);
+
+	for (const [messageIndex, m] of native.entries()) {
 		const time = typeof m.timestamp === "number" ? m.timestamp : 0;
 		const parts = bySource.get(m.id) ?? [];
+		const skipped = messageIndex < drawnStart;
 		const push = (key: string, kind: FindUnitKind, blocks: string[]): void => {
-			if (blocks.length === 0) return;
+			if (skipped || blocks.length === 0) return;
 			out.push({ key, sourceMessageId: m.id, kind, unit: unit && { ...unit }, time, order: order++, blocks });
 		};
 
@@ -222,6 +229,7 @@ export function findUnits(input: FindInput): FindUnit[] {
 		orderOf.set(m.id, order);
 		unitOf.set(m.id, unit && { ...unit });
 		timeOf.set(m.id, time);
+		if (skipped) continue;
 
 		if (m.role === "user") {
 			const content = m.content as string | Array<{ type: string; text?: string }>;
@@ -318,6 +326,8 @@ export function findUnits(input: FindInput): FindUnit[] {
 
 	for (const thread of sideThreads) {
 		const anchor = thread.anchor.messageId;
+		const anchorAt = indexOf.get(anchor);
+		if (anchorAt !== undefined && anchorAt < drawnStart) continue;
 		for (const [k, message] of thread.messages.entries()) {
 			const at = Date.parse(message.at);
 			out.push({

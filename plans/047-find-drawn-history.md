@@ -1,6 +1,6 @@
 # 047 — Find searches the drawn history; scrolling up draws more
 
-Status: **approved** 2026-12-06. Runs after plan 046 (it relies on 046's 5-exchange window).
+Status: **done** 2026-12-06, Parts 1 and 2 green (light).
 
 ## Starting a session on this plan
 
@@ -84,6 +84,6 @@ Form: light
 
 | Part | Status |
 |---|---|
-| 1 Find covers the drawn history | not run |
-| 2 Scrolling up draws more | not run |
-| Build and install | not run |
+| 1 Find covers the drawn history | green (light) after one `--issue` round (test fixture types), build-review/20261206-171128-047-part-1 |
+| 2 Scrolling up draws more | green (light), build-review/20261206-171634-047-part-2; the divider gets `key={drawnStart}` so the hook re-arms after each draw (implementer's call) |
+| Build and install | installed by `after_plan` 2026-12-06; the build to test comes after plan 048 |

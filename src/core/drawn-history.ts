@@ -84,3 +84,8 @@ export function drawnPartFilter(messages: readonly LhMessage[], start: number): 
 		return index === undefined || index >= start;
 	};
 }
+
+/** Exchanges in the drawn history: boundaries at or after `start`, index 0 not counted. */
+export function drawnExchangeCount(messages: readonly LhMessage[], start: number): number {
+	return drawnBoundaries(messages).filter((b) => b > 0 && b >= start).length;
+}

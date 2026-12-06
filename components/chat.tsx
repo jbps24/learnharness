@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useAutoDrawEarlier } from "@/components/use-auto-draw-earlier";
 import { usePathname } from "next/navigation";
 import { useChatSession } from "@/components/session";
 import { usePlugins } from "./plugins";
@@ -443,6 +444,19 @@ export function Chat({
 		keepScroll.current = keepPosition && scroller ? { height: scroller.scrollHeight, top: scroller.scrollTop } : null;
 		setDrawnStartId(startId(drawLive.current.native, next));
 	};
+	// Plan 047 part 2: the learner's own upward scroll with the divider in view draws like Show earlier.
+	// The key on the divider (drawnStart) is the "draw committed" signal that re-arms the hook.
+	const dividerRef = useRef<HTMLDivElement | null>(null);
+	const conversationScrollerRef = useMemo<RefObject<HTMLElement | null>>(
+		() => ({ get current() { return scrollContextRef.current?.scrollRef.current ?? null; } }) as RefObject<HTMLElement | null>,
+		[],
+	);
+	useAutoDrawEarlier({
+		scrollerRef: conversationScrollerRef,
+		dividerRef,
+		enabled: drawnStart > 0 && !drawingEarlier,
+		onDraw: () => applyDrawnStart(showEarlierStart(nativeMessages, drawnStart), true),
+	});
 	useLayoutEffect(() => {
 		const kept = keepScroll.current;
 		keepScroll.current = null;
@@ -2108,6 +2122,8 @@ export function Chat({
 
 							{drawnStart > 0 && (
 									<EarlierHistoryDivider
+										key={drawnStart}
+										ref={dividerRef}
 										onShowEarlier={() => applyDrawnStart(showEarlierStart(nativeMessages, drawnStart), true)}
 										onShowAll={() => applyDrawnStart(0, true)}
 									/>
