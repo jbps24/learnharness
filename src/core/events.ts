@@ -38,8 +38,9 @@ export interface ServerEvents {
 	"side-chats-changed": { chatId: string };
 	/** A chat's course files, methods or conflicts changed. */
 	"course-material-changed": { chatId: string };
-	/** Plugin availability/lifecycle changed; refetch installed packages. */
-	"plugins-changed": Record<string, never>;
+	/** Plugin availability/lifecycle changed; refetch installed packages.
+	 * Explicit false fences community execution before any refetch. */
+	"plugins-changed": { communityEnabled?: boolean };
 	/** Live-only, plugin-scoped notifications. Reconnect requires snapshot resync. */
 	"plugin-message": { pluginId: string; topic: string; data?: unknown };
 }

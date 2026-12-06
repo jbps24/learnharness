@@ -3,6 +3,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { QUESTION_TOOLS } from "../core/pending.ts";
 import { SEND_TO_USER_TOOL, sendToUserText } from "../core/native-messages.ts";
 import { isNarrationBlock, isNarrationDebtCleared, narrationText } from "../core/narration-debt.ts";
+import { hasRejectedSendToUser } from "./claude-code/rejected-output.ts";
 import { sendToUserApplies } from "./tools/send-to-user.ts";
 
 export const NARRATION_GUARD_MAX_BLOCKS = 2;
@@ -19,6 +20,9 @@ export function narrationBlockReason(message: AssistantMessage, owedText?: strin
 		"Send that content in full through `send_to_user`: the grading of the learner's answer, corrections, and a reply to anything the learner asked. Then pose the question again."
 	);
 }
+
+export const BARE_SEND_TO_USER_BLOCK_REASON =
+	"Your `send_to_user` call used the bare tool name, so it was rejected and the learner has not seen that message. Resend it through `send_to_user` (exposed as `mcp__learnharness__send_to_user`), then retry this question.";
 
 export const SEND_TO_USER_DELIVERY_RULE =
 	"## Delivering your prose\n\n" +
@@ -44,6 +48,12 @@ export function questionLacksDeliveredProse(message: AssistantMessage, toolName:
 	return !delivered && !message.content.some((b) => b.type === "text" && b.text.trim().length > 0);
 }
 
+/** A question in a response whose `send_to_user` the Claude CLI rejected under its bare name (#791). */
+export function questionFollowsRejectedOutput(message: AssistantMessage, toolName: string, delivered = false): boolean {
+	if (!(QUESTION_TOOLS as readonly string[]).includes(toolName)) return false;
+	return !delivered && hasRejectedSendToUser(message);
+}
+
 export function makeNarrationGuard(): ToolCallHooks {
 	let blocked = 0;
 	// The sequential output/question tools run in call order. Credit only a
@@ -57,6 +67,12 @@ export function makeNarrationGuard(): ToolCallHooks {
 		beforeToolCall: async ({ assistantMessage, toolCall }) => {
 			if (blocked >= NARRATION_GUARD_MAX_BLOCKS) return undefined;
 			if (!(QUESTION_TOOLS as readonly string[]).includes(toolCall.name)) return undefined;
+			// The Claude CLI rejected this response's `send_to_user` under its bare
+			// name (#791): say exactly that, before any narration accounting.
+			if (questionFollowsRejectedOutput(assistantMessage, toolCall.name, delivered.has(assistantMessage))) {
+				blocked++;
+				return { block: true, reason: BARE_SEND_TO_USER_BLOCK_REASON };
+			}
 			if (owed !== undefined) {
 				if (!isNarrationDebtCleared(owed, deliveredSince)) {
 					blocked++;

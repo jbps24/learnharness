@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld("lh", {
 	chooseAttachmentFolder: () => ipcRenderer.invoke("lh:attachment:pick", "folder"),
 	// Main opens the path only when the chat's course material lists it.
 	openCourseFile: (chatId, path) => ipcRenderer.invoke("lh:open-course-file", chatId, path),
+	openPluginsFolder: () => ipcRenderer.invoke("lh:plugins:open-folder"),
 	...(process.argv?.includes("--lh-web-subscriptions") ? {
 		subscriptionTransport: "web",
 		openSubscriptionBrowser: (action) => ipcRenderer.invoke("lh:subscriptions:web-browser", action),

@@ -403,17 +403,24 @@ async function compactPass(deps: CompactionDeps, chatId: string, thresholdFactor
 
 	// Too large for one summary request: keep more verbatim this pass (the
 	// latest valid cut whose span fits); the next pass chains the rest.
+	// A span that cannot be serialized fails this pass before anything runs.
 	let keep = cut;
-	let prompt = promptFor(cut);
-	if (deps.summaryRequestFits && !deps.summaryRequestFits(prompt)) {
-		const earlier = compactionCutPoints(messages, spanStart).filter((point) => point < cut).reverse();
-		const fitting = earlier.find((point) => deps.summaryRequestFits!(promptFor(point)));
-		if (fitting === undefined) {
-			console.info(`[chat ${chatId}] compaction skipped — not even the oldest turn fits one summary request`);
-			return "done";
+	let prompt: string;
+	try {
+		prompt = promptFor(cut);
+		if (deps.summaryRequestFits && !deps.summaryRequestFits(prompt)) {
+			const earlier = compactionCutPoints(messages, spanStart).filter((point) => point < cut).reverse();
+			const fitting = earlier.find((point) => deps.summaryRequestFits!(promptFor(point)));
+			if (fitting === undefined) {
+				console.info(`[chat ${chatId}] compaction skipped — not even the oldest turn fits one summary request`);
+				return "done";
+			}
+			keep = fitting;
+			prompt = promptFor(fitting);
 		}
-		keep = fitting;
-		prompt = promptFor(fitting);
+	} catch (err) {
+		console.error(`[chat ${chatId}] compaction failed:`, err);
+		return "done";
 	}
 
 	emit("compaction-changed", { chatId, running: true });
