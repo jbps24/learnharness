@@ -157,90 +157,91 @@ describe("StatsBar learning-time focus-visible behavior", () => {
 		globalThis.fetch = originalFetch;
 	});
 
-	it("shows clock icon (not Show) after pointerdown click then mouseout even while still focused", async () => {
+	// plan 045 part 2: clicking the timer button does nothing and pointer focus does not open the card
+	it("keeps card closed after pointerdown focus on timer and closes card when Hide timer is clicked", async () => {
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
+		const wrapper = btn.parentElement!;
 
-		await hover(btn);
-		assert.equal(btn.textContent?.trim(), "Hide");
+		await hover(wrapper);
+		const toggle = mounted.container.querySelector('[data-testid="learning-time-toggle"]') as HTMLButtonElement;
+		assert.equal(toggle.textContent?.trim(), "Hide timer");
 
 		await pointerDown(btn);
 		await focusEl(btn);
 		await clickEl(btn);
-		assert.equal(btn.textContent?.trim(), "Show");
+		assert.equal(btn.textContent?.trim(), "23 min");
 
-		await unhover(btn);
+		await clickEl(toggle);
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]'), null);
+		await unhover(wrapper);
 		assert.equal(btn.textContent?.trim(), "");
-		assert.ok(btn.querySelector("svg"), "expected ClockIcon svg after mouseout while still focused");
+		assert.ok(btn.querySelector("svg"), "expected ClockIcon svg after hiding");
 	});
 
-	it("shows minutes (not Hide) after mousedown click then mouseout when toggling back", async () => {
+	// plan 045 part 2: toggling via card row closes card and keeps timer face accurate
+	it("closes card and restores minutes after toggling back via Show timer", async () => {
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
+		const wrapper = btn.parentElement!;
 
-		await hover(btn);
-		await mouseDown(btn);
-		await focusEl(btn);
-		await clickEl(btn);
-		await unhover(btn);
+		await hover(wrapper);
+		await clickEl(mounted.container.querySelector('[data-testid="learning-time-toggle"]') as HTMLButtonElement);
+		await unhover(wrapper);
 		assert.ok(btn.querySelector("svg"));
 
-		await hover(btn);
-		assert.equal(btn.textContent?.trim(), "Show");
-		await mouseDown(btn);
-		await clickEl(btn);
-		assert.equal(btn.textContent?.trim(), "Hide");
+		await hover(wrapper);
+		const showBtn = mounted.container.querySelector('[data-testid="learning-time-toggle"]') as HTMLButtonElement;
+		assert.equal(showBtn.textContent?.trim(), "Show timer");
+		await clickEl(showBtn);
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]'), null);
 
-		await unhover(btn);
+		await unhover(wrapper);
 		assert.equal(btn.textContent?.trim(), "23 min");
 	});
 
-	it("shows Hide/Show on keyboard focus (focus-visible) and ignores non-focus-visible focus", async () => {
+	// plan 045 part 2: keyboard focus (focus-visible) opens card; non-focus-visible focus does not
+	it("opens card on keyboard focus (focus-visible) and ignores non-focus-visible focus", async () => {
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
 
 		stubFocusMatches(btn, { focused: true, focusVisible: false });
 		await focusEl(btn);
-		assert.equal(btn.textContent?.trim(), "23 min");
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]'), null);
 		await blurEl(btn);
 
 		stubFocusMatches(btn, { focused: true, focusVisible: true });
 		await focusEl(btn);
-		assert.equal(btn.textContent?.trim(), "Hide");
+		const toggle = mounted.container.querySelector('[data-testid="learning-time-toggle"]') as HTMLButtonElement;
+		assert.equal(toggle.textContent?.trim(), "Hide timer");
 
-		await clickEl(btn, 0);
-		assert.equal(btn.textContent?.trim(), "Show");
+		await clickEl(toggle, 0);
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]'), null);
 
 		await blurEl(btn);
 		assert.ok(btn.querySelector("svg"));
 	});
 
-	it("clears keyboard-focus label on pointer press or mouse click and restores it on later keyboard focus", async () => {
+	// plan 045 part 2: pointer press clears keyboard-focus card and later keyboard focus reopens it
+	it("clears keyboard-focus card on pointer press and reopens it on later keyboard focus", async () => {
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
 
 		stubFocusMatches(btn, { focused: false, focusVisible: false });
 		await focusEl(btn);
-		assert.equal(btn.textContent?.trim(), "Hide");
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]')?.textContent?.trim(), "Hide timer");
 
 		await pointerDown(btn);
-		assert.equal(btn.textContent?.trim(), "23 min");
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]'), null);
 
 		await focusEl(btn);
-		assert.equal(btn.textContent?.trim(), "23 min");
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]'), null);
 		await clickEl(btn, 1);
-		await unhover(btn);
-		assert.ok(btn.querySelector("svg"));
+		assert.equal(btn.textContent?.trim(), "23 min");
 
 		await mouseDown(btn);
 		await blurEl(btn);
 		await focusEl(btn);
-		assert.equal(btn.textContent?.trim(), "Show");
-
-		await blurEl(btn);
-		await mouseDown(btn);
-		await clickEl(btn, 1);
-		await focusEl(btn);
-		assert.equal(btn.textContent?.trim(), "Hide");
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]')?.textContent?.trim(), "Hide timer");
 	});
 });

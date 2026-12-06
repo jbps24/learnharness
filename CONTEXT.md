@@ -35,7 +35,7 @@ Where the teacher has been on the plan, not what the learner has mastered: upcom
 _Avoid_: Done, mastered, completed
 
 **Learning time**:
-The time a learner has spent in a teaching lesson since the clock last reset, counted from their first activity in the lesson; probing and planning count. A gap without learner activity at least as long as the reset after inactivity is a break taken and resets it, and so does the learner ending a suggested break by choosing to continue.
+The time a learner has spent in a teaching lesson since the clock last reset, counted from their first activity in the lesson; probing and planning count. A gap without learner activity at least as long as the reset after inactivity is a break taken and resets it, and so does the learner ending a suggested break by choosing to continue, and so does the learner resetting the timer by hand.
 _Avoid_: Session time, screen time
 
 **Break interval**:

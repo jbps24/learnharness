@@ -144,6 +144,9 @@ function replayClock(
 			act(m.timestamp, true);
 			reset = true;
 			trigger = "learner";
+		} else if (m.role === "custom" && m.customType === "clock-reset") {
+			act(m.timestamp, true);
+			reset = true;
 		} else if (cause === "learner") {
 			reset = act(m.timestamp, false);
 			// The return turn after Take is not learner activity (plan 027): the learner stays away while it runs.

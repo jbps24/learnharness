@@ -218,83 +218,99 @@ describe("StatsBar learning-time toggle", () => {
 		assert.equal(mounted.container.querySelector('[data-testid="learning-minutes"]'), null);
 	});
 
-	// plan 026 part 1: shown renders button[type="button"] with "{n} min" and shown aria-label
+	// plan 045 part 2: shown renders button[type="button"] with "{n} min" and shown aria-label
 	it("renders a button with {n} min and shown aria-label", async () => {
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
 		assert.equal(btn.getAttribute("type"), "button");
 		assert.equal(btn.textContent?.trim(), "23 min");
-		assert.equal(btn.getAttribute("aria-label"), "Learning time 23 min, click to hide");
+		assert.equal(btn.getAttribute("aria-label"), "Learning time 23 min");
 	});
 
-	// plan 026 part 1: zero minutes edge case
+	// plan 045 part 2: zero minutes edge case
 	it("renders 0 min and matching aria-label when learningMinutes is 0", async () => {
 		mounted = await mountStatsBar(0);
 		const btn = getLearningButton(mounted.container);
 		assert.equal(btn.textContent?.trim(), "0 min");
-		assert.equal(btn.getAttribute("aria-label"), "Learning time 0 min, click to hide");
+		assert.equal(btn.getAttribute("aria-label"), "Learning time 0 min");
 	});
 
-	// plan 026 part 1: hover while shown displays "Hide"; mouse leave restores "{n} min"
-	it('shows "Hide" on hover and restores "{n} min" on leave', async () => {
+	// plan 045 part 2: hover opens card with "Hide timer" while timer keeps "{n} min"; leave closes card
+	it('opens card with "Hide timer" on hover while timer keeps "{n} min", and closes on leave', async () => {
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
-		await hover(btn);
-		assert.equal(btn.textContent?.trim(), "Hide");
-		await unhover(btn);
+		const wrapper = btn.parentElement!;
+		await hover(wrapper);
+		const toggle = mounted.container.querySelector('[data-testid="learning-time-toggle"]');
+		assert.equal(toggle?.textContent?.trim(), "Hide timer");
+		assert.equal(btn.textContent?.trim(), "23 min");
+		await unhover(wrapper);
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]'), null);
 		assert.equal(btn.textContent?.trim(), "23 min");
 	});
 
-	// plan 026 part 1: keyboard focus while shown displays "Hide"; blur restores "{n} min"
-	it('shows "Hide" on keyboard focus and restores "{n} min" on blur', async () => {
+	// plan 045 part 2: keyboard focus opens card with "Hide timer" while timer keeps "{n} min"; blur closes card
+	it('opens card with "Hide timer" on keyboard focus while timer keeps "{n} min", and closes on blur', async () => {
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
 		await focusEl(btn);
-		assert.equal(btn.textContent?.trim(), "Hide");
+		const toggle = mounted.container.querySelector('[data-testid="learning-time-toggle"]');
+		assert.equal(toggle?.textContent?.trim(), "Hide timer");
+		assert.equal(btn.textContent?.trim(), "23 min");
 		await blurEl(btn);
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]'), null);
 		assert.equal(btn.textContent?.trim(), "23 min");
 	});
 
-	// plan 026 part 1: click while shown hides minutes, renders ClockIcon, updates aria-label, writes "1"
-	it('hides minutes on click, shows clock icon, updates aria-label, and stores "1"', async () => {
+	// plan 045 part 2: clicking "Hide timer" hides minutes, renders ClockIcon, updates aria-label, writes "1"
+	it('hides minutes on "Hide timer" click, shows clock icon, updates aria-label, and stores "1"', async () => {
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
-		await clickEl(btn);
+		await hover(btn.parentElement!);
+		const toggle = mounted.container.querySelector('[data-testid="learning-time-toggle"]') as HTMLButtonElement;
+		await clickEl(toggle);
 		assert.equal(btn.textContent?.includes("min"), false);
 		assert.ok(btn.querySelector("svg"), "expected ClockIcon svg when hidden");
-		assert.equal(btn.getAttribute("aria-label"), "Learning time hidden, click to show");
+		assert.equal(btn.getAttribute("aria-label"), "Learning time hidden");
 		assert.equal(storage.getItem(LEARNING_TIME_HIDDEN_KEY), "1");
 	});
 
-	// plan 026 part 1: hover and focus while hidden display "Show"; leave/blur restore clock icon
-	it('shows "Show" on hover and focus while hidden, and restores clock icon on leave/blur', async () => {
+	// plan 045 part 2: hover and focus while hidden open card with "Show timer" while timer keeps clock icon
+	it('opens card with "Show timer" on hover and focus while hidden, and keeps clock icon', async () => {
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
-		await clickEl(btn);
+		const wrapper = btn.parentElement!;
+		await hover(wrapper);
+		await clickEl(mounted.container.querySelector('[data-testid="learning-time-toggle"]') as HTMLButtonElement);
 
-		await hover(btn);
-		assert.equal(btn.textContent?.trim(), "Show");
-		await unhover(btn);
-		assert.ok(btn.querySelector("svg"), "expected ClockIcon svg after unhover");
+		await hover(wrapper);
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]')?.textContent?.trim(), "Show timer");
+		assert.ok(btn.querySelector("svg"), "expected ClockIcon svg while hidden");
+		await unhover(wrapper);
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]'), null);
 
 		await focusEl(btn);
-		assert.equal(btn.textContent?.trim(), "Show");
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]')?.textContent?.trim(), "Show timer");
+		assert.ok(btn.querySelector("svg"), "expected ClockIcon svg while hidden");
 		await blurEl(btn);
-		assert.ok(btn.querySelector("svg"), "expected ClockIcon svg after blur");
+		assert.equal(mounted.container.querySelector('[data-testid="learning-time-toggle"]'), null);
 	});
 
-	// plan 026 part 1: click while hidden restores "{n} min", updates aria-label, removes storage key
-	it('restores "{n} min" on click while hidden, updates aria-label, and removes storage key', async () => {
+	// plan 045 part 2: clicking "Show timer" while hidden restores "{n} min", updates aria-label, removes storage key
+	it('restores "{n} min" on "Show timer" click while hidden, updates aria-label, and removes storage key', async () => {
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
-		await clickEl(btn);
-		await clickEl(btn);
+		const wrapper = btn.parentElement!;
+		await hover(wrapper);
+		await clickEl(mounted.container.querySelector('[data-testid="learning-time-toggle"]') as HTMLButtonElement);
+		await hover(wrapper);
+		await clickEl(mounted.container.querySelector('[data-testid="learning-time-toggle"]') as HTMLButtonElement);
 		assert.equal(btn.textContent?.trim(), "23 min");
-		assert.equal(btn.getAttribute("aria-label"), "Learning time 23 min, click to hide");
+		assert.equal(btn.getAttribute("aria-label"), "Learning time 23 min");
 		assert.equal(storage.getItem(LEARNING_TIME_HIDDEN_KEY), null);
 	});
 
-	// plan 026 part 1: stored "1" at mount starts hidden after mount; server render shows time
+	// plan 045 part 2: stored "1" at mount starts hidden after mount; server render shows time
 	it('starts hidden on mount when storage has "1" while server render shows time', async () => {
 		storage.setItem(LEARNING_TIME_HIDDEN_KEY, "1");
 		const ssrHtml = renderToStaticMarkup(
@@ -308,23 +324,26 @@ describe("StatsBar learning-time toggle", () => {
 		const btn = getLearningButton(mounted.container);
 		assert.equal(btn.textContent?.includes("min"), false);
 		assert.ok(btn.querySelector("svg"), "expected ClockIcon svg when stored hidden");
-		assert.equal(btn.getAttribute("aria-label"), "Learning time hidden, click to show");
+		assert.equal(btn.getAttribute("aria-label"), "Learning time hidden");
 	});
 
-	// plan 026 part 1: storage throwing still allows toggling in memory
+	// plan 045 part 2: storage throwing still allows toggling in memory
 	it("still toggles in memory when storage throws", async () => {
 		installDom(createThrowingStorage());
 		mounted = await mountStatsBar(23);
 		const btn = getLearningButton(mounted.container);
+		const wrapper = btn.parentElement!;
 		assert.equal(btn.textContent?.trim(), "23 min");
 
-		await clickEl(btn);
+		await hover(wrapper);
+		await clickEl(mounted.container.querySelector('[data-testid="learning-time-toggle"]') as HTMLButtonElement);
 		assert.equal(btn.textContent?.includes("min"), false);
 		assert.ok(btn.querySelector("svg"));
-		assert.equal(btn.getAttribute("aria-label"), "Learning time hidden, click to show");
+		assert.equal(btn.getAttribute("aria-label"), "Learning time hidden");
 
-		await clickEl(btn);
+		await hover(wrapper);
+		await clickEl(mounted.container.querySelector('[data-testid="learning-time-toggle"]') as HTMLButtonElement);
 		assert.equal(btn.textContent?.trim(), "23 min");
-		assert.equal(btn.getAttribute("aria-label"), "Learning time 23 min, click to hide");
+		assert.equal(btn.getAttribute("aria-label"), "Learning time 23 min");
 	});
 });

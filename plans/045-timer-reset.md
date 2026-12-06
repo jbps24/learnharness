@@ -1,6 +1,6 @@
 # 045 — Manual reset for the learning timer
 
-Status: **approved** 2026-12-06.
+Status: **done** 2026-12-06, Parts 1 (full) and 2 (light) green; installed as LearnHarness Local 2026-12-06.
 
 ## Starting a session on this plan
 
@@ -93,6 +93,6 @@ Form: light
 
 | Part | Status |
 |---|---|
-| 1 `clock-reset` marker + route | not run |
-| 2 Hover card on the timer | not run |
-| Build and install | not run |
+| 1 `clock-reset` marker + route | green (full), build-review/20261206-140709-045-part-1 |
+| 2 Hover card on the timer | green (light) after one `--issue` round, build-review/20261206-151823-045-part-2; the round reverted a fixer edit to tests/antigravity-resume.test.ts that had broken the resume test |
+| Build and install | installed /Applications/LearnHarness Local.app 2026-12-06 15:28 (beside the fork release) |

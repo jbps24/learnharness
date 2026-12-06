@@ -682,6 +682,7 @@ function projectMarker(marker: LhMarkerMessage, out: LhViewMessage[]): void {
 		case "break-taken":
 		case "break-skipped":
 		case "break-ended":
+		case "clock-reset":
 			// Plan 002 part 6: markers render nothing; the divider comes from the call.
 			return;
 		case "pass-start":
