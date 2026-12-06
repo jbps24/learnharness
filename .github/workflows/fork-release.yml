@@ -41,12 +41,12 @@ jobs:
       - name: Next fork version
         id: version
         run: echo "version=$(node scripts/fork-version.mjs "$RUNNER_TEMP/releases.json")" >> "$GITHUB_OUTPUT"
-      - name: Create the draft prerelease
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: gh release create "v$VERSION" --draft --prerelease --target "$HEAD_SHA" --title "$VERSION" --generate-notes
+        run: gh release create "v$VERSION" --draft --target "$HEAD_SHA" --title "$VERSION" --generate-notes
 
   package:
     name: Package (${{ matrix.platform }})
@@ -103,7 +103,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Verify assets, then publish as a prerelease
+      - name: Verify assets, then publish as the latest release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.draft.outputs.version }}
@@ -127,4 +127,4 @@ jobs:
             echo "Draft v$VERSION stays unpublished."
             exit 1
           fi
-          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest

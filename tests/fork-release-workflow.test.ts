@@ -122,8 +122,9 @@ describe("fork release workflow", () => {
 		assert.equal(builderStep.env?.CSC_IDENTITY_AUTO_DISCOVERY, "false");
 	});
 
-	// plan 041 part 2: publish needs draft and package, and its run text names fork-mac.yml, fork-linux.yml, and --draft=false --prerelease
-	it("publishes prerelease only after draft and package and verifies all required assets and feeds", () => {
+	// plan 041 part 2: publish needs draft and package, and its run text names fork-mac.yml and fork-linux.yml.
+	// Owner 2026-12-06: fork builds are full releases marked Latest, never prereleases.
+	it("publishes a full release marked Latest only after draft and package and verifies all required assets and feeds", () => {
 		const { parsed } = readForkWorkflow();
 		const publish = parsed.jobs.publish;
 		assert.ok(publish);
@@ -131,7 +132,14 @@ describe("fork release workflow", () => {
 		const combinedRun = publish.steps.map(step => step.run ?? "").join("\n");
 		assert.ok(combinedRun.includes("fork-mac.yml"));
 		assert.ok(combinedRun.includes("fork-linux.yml"));
-		assert.ok(combinedRun.includes("--draft=false --prerelease"));
+		assert.ok(combinedRun.includes("--draft=false --prerelease=false --latest"));
+	});
+
+	// Owner 2026-12-06: no step of the fork release marks a release as a prerelease.
+	it("never creates or publishes a prerelease", () => {
+		const { parsed } = readForkWorkflow();
+		const runs = Object.values(parsed.jobs).flatMap(job => job.steps.map(step => step.run ?? ""));
+		for (const run of runs) assert.doesNotMatch(run, /--prerelease(?!=false)/);
 	});
 });
 
