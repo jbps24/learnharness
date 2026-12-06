@@ -122,6 +122,25 @@ describe("fork release workflow", () => {
 		assert.equal(builderStep.env?.CSC_IDENTITY_AUTO_DISCOVERY, "false");
 	});
 
+	// Owner 2026-12-06: without a signing identity electron-builder left the Mac bundle with only Electron's
+	// linker stub signature, so downloads showed "damaged" and the self-updater's codesign check refused them.
+	// Fork builds are ad-hoc signed; hardened runtime is off (with it, dyld refuses the ad-hoc Electron framework).
+	it("ad-hoc signs the Mac app without hardened runtime and verifies the signature before publishing", () => {
+		const { parsed } = readForkWorkflow();
+		const pkg = parsed.jobs.package;
+		assert.ok(pkg);
+		const builderIndex = pkg.steps.findIndex(step => step.run?.includes("electron-builder"));
+		const builderRun = pkg.steps[builderIndex]?.run ?? "";
+		assert.ok(builderRun.includes("-c.mac.identity=-"));
+		assert.ok(builderRun.includes("-c.mac.hardenedRuntime=false"));
+
+		const verifyIndex = pkg.steps.findIndex(step => step.run?.includes("codesign --verify --deep --strict"));
+		assert.ok(verifyIndex > builderIndex, "the signature check runs after electron-builder");
+		const verify = pkg.steps[verifyIndex]!;
+		assert.equal(verify.if, "runner.os == 'macOS'");
+		assert.ok(verify.run!.includes("dist/mac-arm64/LearnHarness.app"));
+	});
+
 	// plan 041 part 2: publish needs draft and package, and its run text names fork-mac.yml and fork-linux.yml.
 	// Owner 2026-12-06: fork builds are full releases marked Latest, never prereleases.
 	it("publishes a full release marked Latest only after draft and package and verifies all required assets and feeds", () => {

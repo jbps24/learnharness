@@ -93,7 +93,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder ${{ matrix.builder_args }} --publish always -c.mac.notarize=false
+        # Ad-hoc signed (no Developer ID): without it the bundle keeps only Electron's stub
+        # signature and macOS calls the download "damaged". Hardened runtime stays off:
+        # with it, dyld refuses the ad-hoc Electron framework ("different Team IDs").
+        run: npx electron-builder ${{ matrix.builder_args }} --publish always -c.mac.notarize=false -c.mac.identity=- -c.mac.hardenedRuntime=false
+      # A failure here fails the package job, so the draft is never published.
+      - name: Verify the Mac app's signature
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict --verbose=2 dist/mac-arm64/LearnHarness.app
 
   publish:
     name: Publish fork release
