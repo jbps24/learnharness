@@ -66,7 +66,9 @@ export interface ServerEvents {
     "course-material-changed": {
         chatId: string;
     };
-    "plugins-changed": Record<string, never>;
+    "plugins-changed": {
+        communityEnabled?: boolean;
+    };
     "plugin-message": {
         pluginId: string;
         topic: string;
@@ -98,6 +100,7 @@ export interface ServerEvents {
 - ["course-material-changed"](#serverevents-course-material-changed)
 - ["course-material-changed".chatId](#serverevents-course-material-changedchatid)
 - ["plugins-changed"](#serverevents-plugins-changed)
+- ["plugins-changed".communityEnabled](#serverevents-plugins-changedcommunityenabled)
 - ["plugin-message"](#serverevents-plugin-message)
 - ["plugin-message".pluginId](#serverevents-plugin-messagepluginid)
 - ["plugin-message".topic](#serverevents-plugin-messagetopic)
@@ -272,9 +275,18 @@ chatId: string;
 ### ServerEvents "plugins-changed"
 
 Plugin availability/lifecycle changed; refetch installed packages.
+Explicit false fences community execution before any refetch.
 
 ```ts
-"plugins-changed": Record<string, never>;
+"plugins-changed": {
+    communityEnabled?: boolean;
+};
+```
+
+### ServerEvents "plugins-changed".communityEnabled
+
+```ts
+communityEnabled?: boolean;
 ```
 
 ### ServerEvents "plugin-message"

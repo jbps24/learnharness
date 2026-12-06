@@ -23,6 +23,8 @@ export type * from "./plugin-submissions.ts";
 
 export const PLUGIN_API_VERSION = 1 as const;
 export const PLUGIN_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** Catalog publication staging is never a plugin or plugin-data root. */
+export const COMMUNITY_STAGE_PREFIX = ".catalog-stage-";
 /** Release activation/mount resources; the host accepts synchronous or async cleanup. */
 export type PluginCleanup = () => void | Promise<void>;
 export interface PluginManifest {
@@ -44,10 +46,13 @@ export interface PluginInfo {
 	/** Host-owned package provenance; never read from a plugin manifest. */
 	origin: "core" | "community";
 	manifest?: PluginManifest;
+	/** Verified catalog source for the installed build, not a manifest claim. */
+	repository?: string;
+	restartRequired?: boolean;
 	enabled: boolean;
 	status: "disabled" | "active" | "error";
 	error?: string;
-	/** Changes only after server restart, not merely after enable/disable. */
+	/** Identifies the loaded build, not merely its enable/disable state. */
 	revision: string;
 }
 export interface PluginNotification {
@@ -372,6 +377,13 @@ export interface PluginFrontendModule {
 	activate(context: PluginFrontendContext): void | PluginCleanup | Promise<void | PluginCleanup>;
 }
 
+/** The x.y.z part of a plain or `-fork.N` app version; anything else is refused. */
+export function pluginAppVersion(appVersion: string): string {
+	const match = /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:-fork\.\d+)?$/.exec(appVersion);
+	if (!match?.[1]) throw new Error("Versions must have three numeric components (x.y.z)");
+	return match[1];
+}
+
 /** No loosely coercing malformed manifests or executing incompatible packages. */
 export function parsePluginManifest(value: unknown, folder: string, appVersion: string): PluginManifest {
 	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("manifest.json must be an object");
@@ -386,7 +398,7 @@ export function parsePluginManifest(value: unknown, folder: string, appVersion: 
 		return s.split(".").map(Number);
 	};
 	version(m.version);
-	const required = version(m.minAppVersion), actual = version(appVersion);
+	const required = version(m.minAppVersion), actual = version(pluginAppVersion(appVersion));
 	for (let i = 0; i < 3; i++) {
 		if (actual[i]! > required[i]!) break;
 		if (actual[i]! < required[i]!) throw new Error(`Requires LearnHarness ${m.minAppVersion} or newer`);

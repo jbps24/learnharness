@@ -3,7 +3,8 @@ import { createRoot, type Root } from "react-dom/client";
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { parseHTML } from "linkedom";
-import { DRAW_STATUS_MIN, kbdEventForAction, type LhMessage } from "../src/core/index.ts";
+import { DEFAULT_THEME, DRAW_STATUS_MIN, kbdEventForAction, type LhMessage } from "../src/core/index.ts";
+import { AppearanceProvider } from "../components/settings/appearance.tsx";
 import { SessionFind, SESSION_FIND_ACTIVE_HIGHLIGHT, SESSION_FIND_HIGHLIGHT } from "../components/session-find.tsx";
 import type { SessionScrollContext } from "../components/session-navigation.tsx";
 import { partFindRanges } from "../components/session-find-dom.ts";
@@ -462,12 +463,17 @@ describe("find-reveal listeners", () => {
 		act(async () => {
 			dom.window.dispatchEvent(new dom.window.CustomEvent("lh:find-reveal", { detail }));
 		});
+	// Every kind starts collapsed (since v0.8.0 "your thinking" starts expanded
+	// by default), so a reveal is what opens the block.
+	const collapsedAppearance = (node: React.ReactElement) => (
+		<AppearanceProvider initialAppearance={{ expandByDefault: { userThinking: false, why: false, agentThinking: false } }} initialTheme={DEFAULT_THEME}>{node}</AppearanceProvider>
+	);
 	const mount = async (node: React.ReactElement) => {
 		const host = dom.document.createElement("div");
 		dom.document.body.appendChild(host);
 		const root = createRoot(host as unknown as HTMLElement);
 		activeRoot = root;
-		await act(async () => { root.render(node); });
+		await act(async () => { root.render(collapsedAppearance(node)); });
 		return { host, root };
 	};
 	const expanded = (host: Element) => host.querySelector('[data-testid="t-trigger"]')!.getAttribute("aria-expanded");
@@ -494,7 +500,7 @@ describe("find-reveal listeners", () => {
 	// plan 003 part 5 §5: the listener follows the field prop
 	it("ThinkingBlock follows a changed field", async () => {
 		const { host, root } = await mount(<ThinkingBlock testId="t" text="secret" findKey="k" findField="thinking" />);
-		await act(async () => { root.render(<ThinkingBlock testId="t" text="secret" findKey="k" findField="explanation" />); });
+		await act(async () => { root.render(collapsedAppearance(<ThinkingBlock testId="t" text="secret" findKey="k" findField="explanation" />)); });
 		await reveal({ key: "k", field: "thinking" });
 		assert.equal(expanded(host), "false", "the old field no longer matches");
 		await reveal({ key: "k", field: "explanation" });
@@ -510,7 +516,7 @@ describe("find-reveal listeners", () => {
 	// plan 003 part 5 §5: the answered card follows its findKey and routes the field
 	it("AnsweredCard follows a changed findKey", async () => {
 		const { host, root } = await mount(<AnsweredCard answer={answer} findKey="k1" />);
-		await act(async () => { root.render(<AnsweredCard answer={answer} findKey="k2" />); });
+		await act(async () => { root.render(collapsedAppearance(<AnsweredCard answer={answer} findKey="k2" />)); });
 		await reveal({ key: "k2", field: "explanation" });
 		assert.ok(whyOpen(host), "the new key opens the explanation");
 	});
