@@ -403,7 +403,15 @@ async function shoot(page, selector, file) {
  *  own fetch), and box widths hold still for three polls in a row. */
 async function openChat(page, origin, id, font) {
 	await page.goto(`${origin}/chat/${id}`, { waitUntil: "load", timeout: 120_000 });
-	await page.waitForSelector('[data-testid=plan-block-full] svg[aria-label="Plan diagram"]', { timeout: 60_000 });
+	// Only the newest exchanges are drawn on open (plan 046), and the fixture's
+	// plan is older: Show all. The click is repeated until hydration takes it.
+	await page.waitForFunction(
+		() => {
+			document.querySelector("[data-testid=earlier-show-all]")?.click();
+			return !!document.querySelector('[data-testid=plan-block-full] svg[aria-label="Plan diagram"]');
+		},
+		{ timeout: 60_000, polling: 250 },
+	);
 	await page.waitForFunction(
 		(fontPattern) => {
 			const svg = document.querySelector("[data-testid=plan-block-full] svg[aria-label='Plan diagram']");

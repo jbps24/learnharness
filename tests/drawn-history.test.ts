@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
 	DRAW_STATUS_MIN,
-	DRAWN_BUDGET,
-	SMALL_REST,
+	DRAWN_EXCHANGES,
 	drawStatusNeeded,
 	drawnBoundaries,
 	drawnPartFilter,
@@ -95,10 +94,9 @@ const subagentSteerMsg = (id: string): LhMessage =>
 	}) as never;
 
 describe("drawn-history constants and messageSize", () => {
-	// plan 003 part 1: constants DRAWN_BUDGET, SMALL_REST, DRAW_STATUS_MIN
-	it("exports DRAWN_BUDGET, SMALL_REST, and DRAW_STATUS_MIN with the plan values", () => {
-		assert.equal(DRAWN_BUDGET, 276_480);
-		assert.equal(SMALL_REST, 69_120);
+	// plan 046 part 1: constants DRAWN_EXCHANGES (5) and DRAW_STATUS_MIN (82_944)
+	it("exports DRAWN_EXCHANGES and DRAW_STATUS_MIN with the plan values", () => {
+		assert.equal(DRAWN_EXCHANGES, 5);
 		assert.equal(DRAW_STATUS_MIN, 82_944);
 	});
 
@@ -167,117 +165,85 @@ describe("initialDrawnStart and drawnStartBefore", () => {
 		assert.equal(initialDrawnStart([]), 0);
 	});
 
-	// plan 003 part 1: session under DRAWN_BUDGET draws whole (start = 0)
-	it("returns 0 when the whole session is under DRAWN_BUDGET", () => {
-		const msgs = [
-			sizedUserMsg("u0", 80_000),
-			sizedAssistantMsg("a1", 80_000),
-			sizedUserMsg("u2", 80_000),
-			sizedAssistantMsg("a3", 30_000),
-		];
+	// plan 046 part 1: a short session (4 exchanges) draws whole (start = 0)
+	it("returns 0 when the session has fewer than DRAWN_EXCHANGES exchanges", () => {
+		const msgs = Array.from({ length: 4 },(_, i) => [userMsg(`u${i}`), assistantTextMsg(`a${i}`)]).flat();
 		assert.equal(initialDrawnStart(msgs), 0);
 	});
 
-	// plan 003 part 1: session whose rest would be < SMALL_REST (69_120) returns 0
-	it("returns 0 when the earlier history would be under SMALL_REST", () => {
-		const msgs = [
-			sizedUserMsg("u0", 69_119),
-			sizedAssistantMsg("a1", 100),
-			sizedUserMsg("u2", 276_480),
-			sizedAssistantMsg("a3", 100),
-		];
-		assert.equal(initialDrawnStart(msgs), 0);
+	// plan 046 part 1: no small-rest rule; 6 tiny exchanges still cut at the 5th-newest exchange
+	it("cuts at the 5th-newest exchange even when the earlier history is tiny", () => {
+		const msgs = Array.from({ length: 6 }, (_, i) => [userMsg(`u${i}`), assistantTextMsg(`a${i}`)]).flat();
+		assert.equal(initialDrawnStart(msgs), 3);
 	});
 
-	// plan 003 part 1: earlier history of exactly SMALL_REST (69_120) is not under SMALL_REST and keeps the cut
-	it("keeps the cut when the earlier history is exactly SMALL_REST", () => {
-		const msgs = [
-			sizedUserMsg("u0", 69_120),
-			sizedAssistantMsg("a1", 100),
-			sizedUserMsg("u2", 276_480),
-			sizedAssistantMsg("a3", 100),
-		];
-		assert.equal(initialDrawnStart(msgs), 1);
+	// plan 046 part 1: size does not matter for initialDrawnStart
+	it("ignores message size when counting exchanges", () => {
+		const hugeFour = Array.from({ length: 4 }, (_, i) => [
+			sizedUserMsg(`u${i}`, 100_000),
+			sizedAssistantMsg(`a${i}`, 100_000),
+		]).flat();
+		assert.equal(initialDrawnStart(hugeFour), 0);
+
+		const hugeSix = Array.from({ length: 6 }, (_, i) => [
+			sizedUserMsg(`u${i}`, 100_000),
+			sizedAssistantMsg(`a${i}`, 100_000),
+		]).flat();
+		assert.equal(initialDrawnStart(hugeSix), 3);
 	});
 
-	// plan 003 part 1: cut picks largest boundary with size(messages[b..end)) >= DRAWN_BUDGET
-	it("picks the largest boundary whose range reaches DRAWN_BUDGET and falls back when 1 char short", () => {
-		const exact = [
-			sizedUserMsg("u0", 70_000),
-			sizedAssistantMsg("a1", 100),
-			sizedUserMsg("u2", 100),
-			sizedAssistantMsg("a3", 276_480),
-		];
-		assert.equal(initialDrawnStart(exact), 3);
-
-		const oneShort = [
-			sizedUserMsg("u0", 70_000),
-			sizedAssistantMsg("a1", 100),
-			sizedUserMsg("u2", 100),
-			sizedAssistantMsg("a3", 276_479),
-		];
-		assert.equal(initialDrawnStart(oneShort), 1);
-	});
-
-	// plan 003 part 1: cut lands right after typed message, quiz answer toolResult, practice-thinking, and learner steer
+	// plan 046 part 1: cut lands right after typed user, quiz answer toolResult, practice-thinking, and learner steer
 	it("lands right after typed user, quiz answer toolResult, practice-thinking, and learner steer", () => {
-		const afterTyped = [
-			sizedUserMsg("u0", 70_000),
-			sizedAssistantMsg("a1", 276_480),
-		];
-		assert.equal(initialDrawnStart(afterTyped), 1);
+		const tail = Array.from({ length: 4 }, (_, i) => [userMsg(`tu${i}`), assistantTextMsg(`ta${i}`)]).flat();
+
+		const afterTyped = [userMsg("u0"), assistantTextMsg("a1"), userMsg("u2", "typed"), assistantTextMsg("a3"), ...tail];
+		assert.equal(initialDrawnStart(afterTyped), 3);
 
 		const afterQuiz = [
-			sizedUserMsg("u0", 70_000),
-			assistantQuizMsg("a1", ["q1"]),
-			quizAnswerMsg("r2", "q1"),
-			sizedAssistantMsg("a3", 276_480),
+			userMsg("u0"),
+			assistantTextMsg("a1"),
+			assistantQuizMsg("aq2", ["q1"]),
+			quizAnswerMsg("r3", "q1"),
+			assistantTextMsg("a4"),
+			...tail,
 		];
-		assert.equal(initialDrawnStart(afterQuiz), 3);
+		assert.equal(initialDrawnStart(afterQuiz), 4);
 
 		const afterThinking = [
-			sizedUserMsg("u0", 70_000),
-			practiceThinkingMsg("pt1"),
-			sizedAssistantMsg("a2", 276_480),
+			userMsg("u0"),
+			assistantTextMsg("a1"),
+			practiceThinkingMsg("pt2"),
+			assistantTextMsg("a3"),
+			...tail,
 		];
-		assert.equal(initialDrawnStart(afterThinking), 2);
+		assert.equal(initialDrawnStart(afterThinking), 3);
 
 		const afterSteer = [
-			sizedUserMsg("u0", 70_000),
-			sizedAssistantMsg("a1", 100),
+			userMsg("u0"),
+			assistantTextMsg("a1"),
 			userMsg("u2", "steer"),
-			sizedAssistantMsg("a3", 276_480),
+			assistantTextMsg("a3"),
+			...tail,
 		];
 		assert.equal(initialDrawnStart(afterSteer), 3);
 	});
 
-	// plan 003 part 1: cut never lands right after an automatic input (subagent-steer) or an assistant message
+	// plan 046 part 1: cut never lands right after an automatic input (subagent-steer) or an assistant message
 	it("never lands right after subagent-steer or assistant message", () => {
-		const msgs = [
-			sizedUserMsg("u0", 70_000),
-			sizedAssistantMsg("a1", 100),
-			subagentSteerMsg("ss2"),
-			sizedAssistantMsg("a3", 280_000),
-		];
-		assert.equal(initialDrawnStart(msgs), 1);
+		const tail = Array.from({ length: 5 }, (_, i) => [userMsg(`tu${i}`), assistantTextMsg(`ta${i}`)]).flat();
+		const msgs = [userMsg("u0"), assistantTextMsg("a1"), subagentSteerMsg("ss2"), assistantTextMsg("a3"), ...tail];
+		assert.equal(initialDrawnStart(msgs), 5);
 	});
 });
 
 describe("showEarlierStart, drawnStartForTarget, and drawStatusNeeded", () => {
-	// plan 003 part 1: showEarlierStart steps one budget-step earlier and reaches 0 at the start
-	it("showEarlierStart steps once more and reaches 0 at the start", () => {
-		const msgs = [
-			sizedUserMsg("u0", 80_000),
-			sizedAssistantMsg("a1", 200_000),
-			sizedUserMsg("u2", 100),
-			sizedAssistantMsg("a3", 200_000),
-			sizedUserMsg("u4", 100),
-			sizedAssistantMsg("a5", 280_000),
-		];
+	// plan 046 part 1: showEarlierStart steps 5 exchanges earlier and reaches 0 at the start
+	it("showEarlierStart steps 5 exchanges earlier and reaches 0 at the start", () => {
+		const msgs = Array.from({ length: 12 }, (_, i) => [userMsg(`u${i}`), assistantTextMsg(`a${i}`)]).flat();
 		const start1 = initialDrawnStart(msgs);
-		assert.equal(start1, 5);
+		assert.equal(start1, 15);
 		const start2 = showEarlierStart(msgs, start1);
-		assert.equal(start2, 1);
+		assert.equal(start2, 5);
 		const start3 = showEarlierStart(msgs, start2);
 		assert.equal(start3, 0);
 	});

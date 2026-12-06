@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type ReactNode } from "react";
 import { ClockIcon } from "lucide-react";
 import { readLearningTimeHidden, writeLearningTimeHidden } from "@/components/learning-time-visibility";
 import { ANTIGRAVITY_PROVIDER, CLAUDE_CODE_PROVIDER, sessionCacheHitRate, subscriptionLabels, subscriptionLabel, type cliContextWindowOf, type SessionPricing, type TurnUsage } from "@/src/core";
@@ -95,12 +95,16 @@ export function StatsBar({
 		learningTimePointerFocus.current = true;
 		setLearningTimeFocused(false);
 	}, []);
-	const toggleLearningTime = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
+	const closeLearningTimeCard = useCallback(() => {
 		learningTimePointerFocus.current = false;
-		if (event.detail > 0) setLearningTimeFocused(false);
+		setLearningTimeHovered(false);
+		setLearningTimeFocused(false);
+	}, []);
+	const toggleLearningTime = useCallback(() => {
 		writeLearningTimeHidden(!learningTimeHidden);
 		setLearningTimeHidden(!learningTimeHidden);
-	}, [learningTimeHidden]);
+		closeLearningTimeCard();
+	}, [learningTimeHidden, closeLearningTimeCard]);
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
 	const modelChanged = useCallback((model: string | undefined) => {
 		setSelectedModel(model);
@@ -232,30 +236,61 @@ export function StatsBar({
 			    meter expand into the row's free width; justify-center keeps the
 			    lone idle mic button visually centered. */}
 			{learningMinutes !== undefined && (
-				<button
-					type="button"
-					data-testid="learning-minutes"
-					aria-label={learningTimeHidden ? "Learning time hidden, click to show" : `Learning time ${learningMinutes} min, click to hide`}
-					onClick={toggleLearningTime}
-					onPointerDown={markLearningTimePointerFocus}
-					onMouseDown={markLearningTimePointerFocus}
+				<div
+					className="relative shrink-0"
 					onMouseEnter={() => setLearningTimeHovered(true)}
 					onMouseLeave={() => setLearningTimeHovered(false)}
-					onFocus={(event: ReactFocusEvent<HTMLButtonElement>) => {
-						const fromPointer = learningTimePointerFocus.current;
+					onKeyDown={(event) => { if (event.key === "Escape") closeLearningTimeCard(); }}
+					onBlur={(event: ReactFocusEvent<HTMLDivElement>) => {
 						learningTimePointerFocus.current = false;
-						setLearningTimeFocused(!fromPointer && isFocusVisibleTarget(event.currentTarget));
-					}}
-					onBlur={() => {
-						learningTimePointerFocus.current = false;
+						const next = event.relatedTarget as Node | null;
+						if (next && event.currentTarget.contains(next)) return;
 						setLearningTimeFocused(false);
 					}}
-					className="flex min-w-12 shrink-0 items-center justify-start tabular-nums text-muted-foreground transition-colors hover:text-foreground"
 				>
-					{learningTimeActive
-						? (learningTimeHidden ? "Show" : "Hide")
-						: learningTimeHidden ? <ClockIcon className="size-3.5" /> : `${learningMinutes} min`}
-				</button>
+					{learningTimeActive && (
+						<div className="absolute bottom-full left-0 pb-1.5">
+							<div className="flex w-32 flex-col rounded-xl border bg-card p-1 text-xs shadow-xl">
+								<button
+									type="button"
+									data-testid="learning-time-toggle"
+									onClick={toggleLearningTime}
+									className="rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+								>
+									{learningTimeHidden ? "Show timer" : "Hide timer"}
+								</button>
+								{chatId && (
+									<button
+										type="button"
+										data-testid="learning-time-reset"
+										onClick={() => {
+											fetch(`/api/chats/${chatId}/clock-reset`, { method: "POST" }).catch(() => {});
+											closeLearningTimeCard();
+										}}
+										className="rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+									>
+										Reset timer
+									</button>
+								)}
+							</div>
+						</div>
+					)}
+					<button
+						type="button"
+						data-testid="learning-minutes"
+						aria-label={learningTimeHidden ? "Learning time hidden" : `Learning time ${learningMinutes} min`}
+						onPointerDown={markLearningTimePointerFocus}
+						onMouseDown={markLearningTimePointerFocus}
+						onFocus={(event: ReactFocusEvent<HTMLButtonElement>) => {
+							const fromPointer = learningTimePointerFocus.current;
+							learningTimePointerFocus.current = false;
+							setLearningTimeFocused(!fromPointer && isFocusVisibleTarget(event.currentTarget));
+						}}
+						className="flex min-w-12 items-center justify-start tabular-nums text-muted-foreground transition-colors hover:text-foreground"
+					>
+						{learningTimeHidden ? <ClockIcon className="size-3.5" /> : `${learningMinutes} min`}
+					</button>
+				</div>
 			)}
 			{dictationSlot && (
 				<div className="flex min-w-0 flex-1 items-center justify-center">{dictationSlot}</div>

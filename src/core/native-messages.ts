@@ -93,6 +93,7 @@ export interface LhMarkerMessage {
 		| "break-taken"
 		| "break-skipped"
 		| "break-ended"
+		| "clock-reset"
 		| "course-files"
 		| "course-method"
 		| "course-update"
@@ -573,6 +574,19 @@ export function newBreakEndedMessage(toolCallId: string, breakMs: number, text: 
 	};
 }
 
+/** The learner manually reset the learning timer (plan 045 part 1). */
+export function newClockResetMessage(now: number = Date.now()): LhMarkerMessage {
+	return {
+		id: newMessageId(),
+		role: "custom",
+		customType: "clock-reset",
+		content: "",
+		display: false,
+		details: {},
+		timestamp: now,
+	};
+}
+
 /** The problem-dismissal marker (ask-style discard, owner 2026-10-04):
  *  UI-ONLY — toLlmMessages filters it. The model's face arrives later, at
  *  the user's next input, as the synthesized conclude pair
@@ -913,6 +927,7 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 			if (marker.customType === "lesson-record" || marker.customType === "compaction-skipped") continue;
 				if (marker.customType === "break-taken" || marker.customType === "break-skipped") continue;
 			if (marker.customType === "break-ended" && !marker.content) continue;
+			if (marker.customType === "clock-reset") continue;
 			const problemSubmission = marker.customType === "plugin-problem-submission" ? readPluginProblemSubmission(marker.details) : null;
 			out.push({
 				role: "user",
@@ -1198,7 +1213,7 @@ export function nativeInputCause(message: AgentMessage, history: readonly AgentM
 	if (message.role === "custom") {
 		if (["probe-handoff", "subagent-steer", "subagent-abort"].includes(message.customType)) return "automatic";
 		if (["practice-thinking", "plugin-problem-submission", "practice-next", "break-taken", "break-skipped", "break-ended"].includes(message.customType)) return "learner";
-		return ["graph-context", "plan-block", "problem-dismissed", "compaction", "compaction-skipped", "side-question", "side-question-told", "lesson-record", "units-note", "break-note", "course-files", "course-method", "course-update", "exam-pattern", "exam-focus", "reference", "pass-start", "pass-stayed"].includes(message.customType) ? "neutral" : "unrecognizable";
+		return ["graph-context", "plan-block", "problem-dismissed", "compaction", "compaction-skipped", "side-question", "side-question-told", "lesson-record", "units-note", "break-note", "clock-reset", "course-files", "course-method", "course-update", "exam-pattern", "exam-focus", "reference", "pass-start", "pass-stayed"].includes(message.customType) ? "neutral" : "unrecognizable";
 	}
 	if (message.role === "toolResult") {
 		const pluginAnswer = readPluginQuestionAnswer(message.details);

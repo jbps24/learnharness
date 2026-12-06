@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from "lucide-react";
 import {
-	drawnStartForTarget, drawStatusNeeded, findHits, findUnits, kbdEventForAction, messageAnchorId, projectView, shownText,
+	drawnExchangeCount, drawnStartForTarget, drawStatusNeeded, findHits, findUnits, kbdEventForAction, messageAnchorId, projectView, shownText,
 	stepSessionMatch, type FindHit, type FindUnit, type LhMessage, type SideChatThread,
 } from "@/src/core";
 import { partFindRanges } from "@/components/session-find-dom";
@@ -100,11 +100,12 @@ export interface SessionFindProps {
 	dock?: boolean;
 	/** Index of the first drawn native message (0 = everything drawn). */
 	drawnStart?: number;
+	onOpenChange?: (open: boolean) => void;
 	onOpenSideThread?: (args: { sourceMessageId: string; messageId?: string }) => void;
 }
 
 export function SessionFind({
-	scopeRef, scrollContextRef, messages = EMPTY_MESSAGES, sideThreads = EMPTY_THREADS, dock = false, drawnStart = 0, onOpenSideThread,
+	scopeRef, scrollContextRef, messages = EMPTY_MESSAGES, sideThreads = EMPTY_THREADS, dock = false, drawnStart = 0, onOpenChange, onOpenSideThread,
 }: SessionFindProps) {
 	const controller = useOptionalInteractionLayers();
 	const [open, setOpen] = useState(false);
@@ -113,14 +114,23 @@ export function SessionFind({
 	const [selected, setSelected] = useState<string | null>(null);
 	const [drawing, setDrawing] = useState(false);
 	useEffect(injectFindStyles, []);
+	const onOpenChangeRef = useRef(onOpenChange);
+	onOpenChangeRef.current = onOpenChange;
+	const openReported = useRef(false);
+	useEffect(() => {
+		if (openReported.current === open) return;
+		openReported.current = open;
+		onOpenChangeRef.current?.(open);
+	}, [open]);
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const listRef = useRef<HTMLDivElement | null>(null);
 	const previousFocus = useRef<HTMLElement | null>(null);
 	const cancelPending = useRef<(() => void) | null>(null);
 
+	const hasApplied = applied !== "";
 	const units = useMemo(
-		() => (open && applied ? findUnits({ native: messages, view: projectView(messages), sideThreads, pendingQuestionVisible: dock }) : []),
-		[open, applied, messages, sideThreads, dock],
+		() => (open && hasApplied ? findUnits({ native: messages, view: projectView(messages), sideThreads, pendingQuestionVisible: dock, drawnStart }) : []),
+		[open, hasApplied, messages, sideThreads, dock, drawnStart],
 	);
 	const hits = useMemo(() => (applied ? findHits(units, applied) : []), [units, applied]);
 	const unitByKey = useMemo(() => new Map(units.map((unit) => [unit.key, unit])), [units]);
@@ -213,7 +223,7 @@ export function SessionFind({
 	useEffect(() => {
 		if (!open || !isInteractionScopeEligible(scopeRef.current, controller)) return;
 		inputRef.current?.focus({ preventScroll: true });
-		inputRef.current?.select();
+		inputRef.current?.select?.();
 		const onEscape = (event: KeyboardEvent) => {
 			if (event.key !== "Escape" || event.defaultPrevented || controller?.isEscapeOwned(event) || !isInteractionScopeEligible(scopeRef.current, controller)) return;
 			controller?.claimEscape(event);
@@ -351,6 +361,14 @@ export function SessionFind({
 							<XIcon className="size-4" aria-hidden />
 						</button>
 					</div>
+					{drawnStart > 0 && (
+						<div data-testid="find-scope-hint" className="px-1 text-xs text-muted-foreground">
+							{(() => {
+								const count = drawnExchangeCount(messages, drawnStart);
+								return `Searching the last ${count} ${count === 1 ? "exchange" : "exchanges"} · scroll up to search further`;
+							})()}
+						</div>
+					)}
 					{drawing && <div className="px-1 text-xs text-muted-foreground">Drawing earlier history…</div>}
 					{applied && (
 						<div ref={listRef} data-testid="find-results" className="flex min-h-0 flex-col overflow-y-auto">

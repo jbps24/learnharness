@@ -35,7 +35,7 @@ Where the teacher has been on the plan, not what the learner has mastered: upcom
 _Avoid_: Done, mastered, completed
 
 **Learning time**:
-The time a learner has spent in a teaching lesson since the clock last reset, counted from their first activity in the lesson; probing and planning count. A gap without learner activity at least as long as the reset after inactivity is a break taken and resets it, and so does the learner ending a suggested break by choosing to continue.
+The time a learner has spent in a teaching lesson since the clock last reset, counted from their first activity in the lesson; probing and planning count. A gap without learner activity at least as long as the reset after inactivity is a break taken and resets it, and so does the learner ending a suggested break by choosing to continue, and so does the learner resetting the timer by hand.
 _Avoid_: Session time, screen time
 
 **Break interval**:
@@ -147,7 +147,7 @@ Anything the learner contributes to a session: a typed message, an answer to a q
 _Avoid_: User message (only one kind of input)
 
 **Drawn history**:
-The part of an open session's history that is on the page: the newest content up to a fixed budget, starting right after a learner input, plus whatever the learner draws above it and everything that arrives while the session stays open.
+The part of an open session's history that is on the page: the newest five exchanges, starting right after a learner input, plus whatever the learner draws above it and everything that arrives, until the next send at the bottom trims it back.
 _Avoid_: Loaded part, window, tail
 
 **Earlier history**:
