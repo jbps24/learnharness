@@ -1,6 +1,6 @@
 # 044 — Fork versions pass the plugin checks
 
-Status: **approved** 2026-12-06 (owner chose "compare the base version" and the light form in session).
+Status: **done** 2026-12-06, Part 1 green (light); installed 2026-12-06.
 
 ## Starting a session on this plan
 
@@ -56,5 +56,5 @@ Form: light
 
 | Part | Status |
 |---|---|
-| 1 Fork versions in plugin checks | not run |
-| Build and install | not run |
+| 1 Fork versions in plugin checks | green (light), build-review/20261206-013117-044-part-1; example manifests' `minAppVersion` also uses the base version (implementer's call) |
+| Build and install | installed 2026-12-06 (local build, plain 0.8.0) |
