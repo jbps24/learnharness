@@ -1,10 +1,11 @@
 import { nativeInputCause, type LhMessage } from "./native-messages.ts";
 import type { LhViewPart } from "./view.ts";
 
-/** Plan 003 part 1: the drawn history is render-only. The session stays whole;
- *  these pure functions pick where the transcript starts drawing. */
-export const DRAWN_BUDGET = 276_480;
-export const SMALL_REST = 69_120;
+/** Plan 003 part 1, plan 046: the drawn history is render-only. The session
+ *  stays whole; these pure functions pick where the transcript starts drawing.
+ *  Drawing covers the newest DRAWN_EXCHANGES exchanges (clean boundary to clean
+ *  boundary), whatever their size; Show earlier draws that many more. */
+export const DRAWN_EXCHANGES = 5;
 export const DRAW_STATUS_MIN = 82_944;
 
 export function messageSize(message: LhMessage): number {
@@ -42,19 +43,8 @@ export function drawnBoundaries(messages: readonly LhMessage[]): number[] {
 
 export function drawnStartBefore(messages: readonly LhMessage[], end: number): number {
 	if (end <= 0) return 0;
-	const boundaries = drawnBoundaries(messages).filter((b) => b < end);
-	let start = 0;
-	let tail = 0;
-	let next = end;
-	// Walk the boundaries from the newest, accumulating the size of [b, end).
-	for (let i = boundaries.length - 1; i >= 0; i--) {
-		const b = boundaries[i]!;
-		tail += rangeSize(messages, b, next);
-		next = b;
-		if (tail >= DRAWN_BUDGET) { start = b; break; }
-	}
-	if (start === 0) return 0;
-	return rangeSize(messages, 0, start) < SMALL_REST ? 0 : start;
+	const boundaries = drawnBoundaries(messages).filter((b) => b > 0 && b < end);
+	return boundaries.length > DRAWN_EXCHANGES ? boundaries[boundaries.length - DRAWN_EXCHANGES]! : 0;
 }
 
 export function initialDrawnStart(messages: readonly LhMessage[]): number {

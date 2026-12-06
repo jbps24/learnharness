@@ -16,8 +16,6 @@ import { ServerEventsProvider, type NotifySource } from "../components/server-ev
 import { SessionMessageNavigation } from "../components/session-navigation.tsx";
 import {
 	DRAW_STATUS_MIN,
-	DRAWN_BUDGET,
-	SMALL_REST,
 	drawStatusNeeded,
 	initialDrawnStart,
 	messageAnchorId,
@@ -292,24 +290,20 @@ describe("drawn-history view (plan 003 part 2)", () => {
 		assert.equal(container.querySelector('[data-testid="earlier-show-all"]'), null);
 	});
 
-	// plan 003 part 2 §3 & owner decision 3: session whose earlier history is under 1/4 budget (SMALL_REST) is drawn whole
-	it("omits the divider when earlier history would be under SMALL_REST", () => {
-		const msg0 = sizedUserMsg("u-0", "SMALL-REST-USER:", 1_000);
-		const msg1 = sizedAssistantMsg("a-0", "SMALL-REST-ASSISTANT:", 1_000);
-		const tail = makeOverBudgetSession(4, 35_000);
-		const messages = [msg0, msg1, ...tail];
-		assert.ok(messageSize(msg0) + messageSize(msg1) < SMALL_REST);
-		assert.ok(tail.reduce((s, m) => s + messageSize(m), 0) >= DRAWN_BUDGET);
-		assert.equal(initialDrawnStart(messages), 0);
+	// plan 046 part 1: no small-rest rule; 6 exchanges with tiny earlier history still cut and show the divider
+	it("renders the divider for 6 exchanges even when earlier history is tiny", () => {
+		const messages = makeOverBudgetSession(6, 100);
+		assert.equal(initialDrawnStart(messages), 3);
 
-		mountChat(messages, "chat-small-rest");
-		assert.equal(container.querySelector('[data-testid="earlier-show"]'), null);
-		assert.equal((container.textContent ?? "").includes("SMALL-REST-USER:"), true);
+		mountChat(messages, "chat-no-small-rest");
+		assert.ok(container.querySelector('[data-testid="earlier-show"]'));
+		assert.equal((container.textContent ?? "").includes("USER-TURN-0:"), false);
+		assert.equal((container.textContent ?? "").includes("ASSISTANT-TURN-5:"), true);
 	});
 
 	// plan 003 part 2 §4: Show earlier draws the next step and Show all draws everything
 	it("Show earlier draws the next budget step and Show all draws everything", async () => {
-		const messages = makeOverBudgetSession(10, 35_000);
+		const messages = makeOverBudgetSession(12, 35_000);
 		const initStart = initialDrawnStart(messages);
 		const stepStart = showEarlierStart(messages, initStart);
 		assert.ok(stepStart > 0 && stepStart < initStart, "fixture must have an intermediate step");

@@ -2,7 +2,7 @@
 
 /** Plan 003 part 2: the seam between the earlier history (not drawn) and the
  *  drawn history. Same geometry as the unit cut divider; the two buttons draw
- *  one more budget-step or everything. Excluded from Find. */
+ *  five more exchanges or everything. Excluded from Find. */
 export function EarlierHistoryDivider({
 	onShowEarlier,
 	onShowAll,

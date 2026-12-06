@@ -1,6 +1,6 @@
 # 046 — Draw the last 5 exchanges on open
 
-Status: **approved** 2026-12-06.
+Status: **done** 2026-12-06, Part 1 green (light) after two `--issue` rounds; installed with 047.
 
 ## Starting a session on this plan
 
@@ -34,7 +34,7 @@ Form: light
 
 **Changes**
 - `src/core/drawn-history.ts`:
-  - `drawnStartBefore(messages, end)`: let `B` be the boundaries `< end` (ascending; it contains 0 whenever `end > 0`). Return `B[B.length − DRAWN_EXCHANGES]` when `B.length > DRAWN_EXCHANGES`, otherwise `0`. Return `0` for `end <= 0`. Compute `drawnBoundaries` once per call, as today.
+  - `drawnStartBefore(messages, end)`: let `B` be the boundaries with `0 < b < end` (ascending; index 0 is **not** counted, because the stretch before the first learner input is not an exchange). Return `B[B.length − DRAWN_EXCHANGES]` when `B.length > DRAWN_EXCHANGES`, otherwise `0`. Return `0` for `end <= 0`. Compute `drawnBoundaries` once per call, as today. (Corrected 2026-12-06: the first version counted index 0, which contradicted the test list below; the test list is the intent.)
   - Remove `DRAWN_BUDGET`, `SMALL_REST` and the size walk. `rangeSize` stays for `drawStatusNeeded`.
   - Update the file's header comment.
   - `initialDrawnStart`, `showEarlierStart`, `drawnStartForTarget`, `drawStatusNeeded`, `startId`, `startIndex` and `drawnPartFilter` keep their signatures and code.
@@ -62,5 +62,5 @@ Form: light
 
 | Part | Status |
 |---|---|
-| 1 Count exchanges | not run |
-| Build and install | not run |
+| 1 Count exchanges | green (light), build-review/20261206-163024-046-part-1; two `--issue` rounds: the Changes formula first counted index 0, contradicting the test list (corrected); then three locked-test values ruled test-wrong |
+| Build and install | installed with plan 047 |
