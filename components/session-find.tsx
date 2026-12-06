@@ -100,11 +100,12 @@ export interface SessionFindProps {
 	dock?: boolean;
 	/** Index of the first drawn native message (0 = everything drawn). */
 	drawnStart?: number;
+	onOpenChange?: (open: boolean) => void;
 	onOpenSideThread?: (args: { sourceMessageId: string; messageId?: string }) => void;
 }
 
 export function SessionFind({
-	scopeRef, scrollContextRef, messages = EMPTY_MESSAGES, sideThreads = EMPTY_THREADS, dock = false, drawnStart = 0, onOpenSideThread,
+	scopeRef, scrollContextRef, messages = EMPTY_MESSAGES, sideThreads = EMPTY_THREADS, dock = false, drawnStart = 0, onOpenChange, onOpenSideThread,
 }: SessionFindProps) {
 	const controller = useOptionalInteractionLayers();
 	const [open, setOpen] = useState(false);
@@ -113,6 +114,14 @@ export function SessionFind({
 	const [selected, setSelected] = useState<string | null>(null);
 	const [drawing, setDrawing] = useState(false);
 	useEffect(injectFindStyles, []);
+	const onOpenChangeRef = useRef(onOpenChange);
+	onOpenChangeRef.current = onOpenChange;
+	const openReported = useRef(false);
+	useEffect(() => {
+		if (openReported.current === open) return;
+		openReported.current = open;
+		onOpenChangeRef.current?.(open);
+	}, [open]);
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const listRef = useRef<HTMLDivElement | null>(null);
 	const previousFocus = useRef<HTMLElement | null>(null);

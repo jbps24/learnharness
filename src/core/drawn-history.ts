@@ -1,4 +1,4 @@
-import { nativeInputCause, type LhMessage } from "./native-messages.ts";
+import { inputCausesOf, nativeInputCause, type LhMessage } from "./native-messages.ts";
 import type { LhViewPart } from "./view.ts";
 
 /** Plan 003 part 1, plan 046: the drawn history is render-only. The session
@@ -19,12 +19,16 @@ function rangeSize(messages: readonly LhMessage[], from: number, to: number): nu
 }
 
 /** Ascending indexes where drawing may start: right after a learner input,
- *  with no tool call still waiting for its result. Index 0 is always one. */
+ *  with no tool call still waiting for its result (a call that never gets one
+ *  does not count, plan 048). Index 0 is always one. */
 export function drawnBoundaries(messages: readonly LhMessage[]): number[] {
 	const out: number[] = [];
 	if (messages.length === 0) return out;
 	out.push(0);
 	const open = new Set<string>();
+	// A call that never gets a result does not block the cut.
+	const answered = new Set<string>();
+	for (const m of messages) if (m.role === "toolResult") answered.add(m.toolCallId);
 	const seen: LhMessage[] = [];
 	for (let b = 1; b < messages.length; b++) {
 		const prev = messages[b - 1]!;
@@ -32,7 +36,7 @@ export function drawnBoundaries(messages: readonly LhMessage[]): number[] {
 		const learner = nativeInputCause(prev, seen) === "learner";
 		seen.push(prev);
 		if (prev.role === "assistant") {
-			for (const block of prev.content) if (block.type === "toolCall") open.add(block.id);
+			for (const block of prev.content) if (block.type === "toolCall" && answered.has(block.id)) open.add(block.id);
 		} else if (prev.role === "toolResult") {
 			open.delete(prev.toolCallId);
 		}
@@ -88,4 +92,27 @@ export function drawnPartFilter(messages: readonly LhMessage[], start: number): 
 /** Exchanges in the drawn history: boundaries at or after `start`, index 0 not counted. */
 export function drawnExchangeCount(messages: readonly LhMessage[], start: number): number {
 	return drawnBoundaries(messages).filter((b) => b > 0 && b >= start).length;
+}
+
+const NOT_A_SEND = ["break-taken", "break-skipped", "break-ended"];
+
+/** Plan 048: the id of the newest learner input (break markers do not count), or null. */
+export function newestSendId(messages: readonly LhMessage[]): string | null {
+	const causes = inputCausesOf(messages);
+	for (let i = messages.length - 1; i >= 0; i--) {
+		if (causes[i] !== "learner") continue;
+		const m = messages[i]!;
+		if (m.role === "custom" && NOT_A_SEND.includes(m.customType)) continue;
+		return m.id;
+	}
+	return null;
+}
+
+/** Plan 048: where drawing starts after a send. Never earlier than `current`,
+ *  and `current` stays when a kept message would fall behind the divider. */
+export function trimmedStart(messages: readonly LhMessage[], current: number, keepIds: readonly string[]): number {
+	const next = initialDrawnStart(messages);
+	if (next <= current) return current;
+	for (let i = current; i < next; i++) if (keepIds.includes(messages[i]!.id)) return current;
+	return next;
 }

@@ -1,6 +1,6 @@
 # 048 — The drawn history stays short
 
-Status: **approved** 2026-12-06. Runs after plan 047.
+Status: **done** 2026-12-06, Parts 1 and 2 green (light); installed as LearnHarness Local 2026-12-06 18:24.
 
 ## Starting a session on this plan
 
@@ -89,7 +89,7 @@ Form: light
 
 | Part | Status |
 |---|---|
-| 1 Unanswered call | not run |
-| 2 Trim on send | not run |
-| Build and install | not run |
-| Measurement after install | not run |
+| 1 Unanswered call | green (light), build-review/20261206-173831-048-part-1 |
+| 2 Trim on send | green (light) after one `--issue` round (the scroller was read on every render; now only on a send), build-review/20261206-181622-048-part-2 |
+| Build and install | installed /Applications/LearnHarness Local.app 2026-12-06 18:24 |
+| Measurement after install | unmodified copy of the chat: 6,594 DOM elements on open, main thread busy ~3.3 s of ~17 s, timer card 5–40 ms, idle ~0. With 25 exchanges drawn, a send trims 52,790 elements to 8,709 (new answer included) |

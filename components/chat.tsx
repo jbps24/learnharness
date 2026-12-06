@@ -62,6 +62,8 @@ import {
 	drawnPartFilter,
 	drawnStartForTarget,
 	initialDrawnStart,
+	newestSendId,
+	trimmedStart,
 	showEarlierStart,
 	startId,
 	startIndex,
@@ -430,7 +432,7 @@ export function Chat({
 	const sideEntries = useMemo(() => sideEntryPoints(nativeMessages, messages), [nativeMessages, messages]);
 	// Plan 003 part 2: the drawn history is render-only. The start is anchored
 	// to a message id, so appends, GET replaces and streaming never move it;
-	// the initialiser also runs during SSR. Nothing un-draws while this lives.
+	// the initialiser also runs during SSR. Only a send at the bottom un-draws (plan 048).
 	const [drawnStartId, setDrawnStartId] = useState<string | null>(() => startId(nativeMessages, initialDrawnStart(nativeMessages)));
 	const [drawingEarlier, setDrawingEarlier] = useState(false);
 	const drawnStart = startIndex(nativeMessages, drawnStartId);
@@ -457,6 +459,38 @@ export function Chat({
 		enabled: drawnStart > 0 && !drawingEarlier,
 		onDraw: () => applyDrawnStart(showEarlierStart(nativeMessages, drawnStart), true),
 	});
+	// Plan 048: a send at the bottom trims the drawn history back to the newest
+	// exchanges. A send seen while a condition fails is not trimmed later.
+	const findOpenRef = useRef(false);
+	const latestSendId = useMemo(() => newestSendId(nativeMessages), [nativeMessages]);
+	const lastSendId = useRef<string | null>(latestSendId);
+	const trimKeep = useRef<{ distance: number } | null>(null);
+	const sideSegmentRef = useRef<string | null>(null);
+	// The distance to the bottom as the DOM stood before this render's commit.
+	const distanceBeforeCommit = useRef<number | null>(null);
+	if (latestSendId !== lastSendId.current) {
+		const renderScroller = scrollContextRef.current?.scrollRef.current;
+		distanceBeforeCommit.current = renderScroller
+			? renderScroller.scrollHeight - renderScroller.clientHeight - renderScroller.scrollTop
+			: null;
+	}
+	useLayoutEffect(() => {
+		if (latestSendId === lastSendId.current) return;
+		lastSendId.current = latestSendId;
+		const context = scrollContextRef.current;
+		if (!latestSendId || !context || !context.isAtBottom || findOpenRef.current || drawingEarlier) return;
+		const { start } = drawLive.current;
+		const next = trimmedStart(nativeMessages, start, sideSegmentRef.current ? [sideSegmentRef.current] : []);
+		if (next <= start) return;
+		trimKeep.current = distanceBeforeCommit.current !== null ? { distance: distanceBeforeCommit.current } : null;
+		setDrawnStartId(startId(nativeMessages, next));
+	}, [nativeMessages, latestSendId]);
+	useLayoutEffect(() => {
+		const trimmed = trimKeep.current;
+		trimKeep.current = null;
+		const scroller = scrollContextRef.current?.scrollRef.current;
+		if (trimmed && scroller) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - trimmed.distance;
+	}, [drawnStartId]);
 	useLayoutEffect(() => {
 		const kept = keepScroll.current;
 		keepScroll.current = null;
@@ -1200,6 +1234,7 @@ export function Chat({
 	};
 	const sideThreadOpenRef = useRef(false);
 	sideThreadOpenRef.current = sideThread.state !== null;
+	sideSegmentRef.current = sideThread.state?.segmentId ?? null;
 	const closeSideThreadRef = useRef(closeSideThread);
 	closeSideThreadRef.current = closeSideThread;
 	const toggleQuestionThread = useCallback(() => {
@@ -2051,6 +2086,7 @@ export function Chat({
 						sideThreads={sideThread.threads}
 						dock={!!pending && !requiresReveal}
 						drawnStart={drawnStart}
+						onOpenChange={(open) => { findOpenRef.current = open; }}
 						onOpenSideThread={({ sourceMessageId }) => {
 							const entry = document.querySelector<HTMLElement>(`[data-side-segment-id="${sourceMessageId}"]`);
 							openSideThread({ sourceMessageId, anchor: entry ? { kind: "element", element: entry } : { kind: "composer" } });

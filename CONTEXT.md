@@ -147,7 +147,7 @@ Anything the learner contributes to a session: a typed message, an answer to a q
 _Avoid_: User message (only one kind of input)
 
 **Drawn history**:
-The part of an open session's history that is on the page: the newest five exchanges, starting right after a learner input, plus whatever the learner draws above it and everything that arrives while the session stays open.
+The part of an open session's history that is on the page: the newest five exchanges, starting right after a learner input, plus whatever the learner draws above it and everything that arrives, until the next send at the bottom trims it back.
 _Avoid_: Loaded part, window, tail
 
 **Earlier history**:
