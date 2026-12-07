@@ -86,6 +86,7 @@ import { useTurnStop } from "@/components/reading-position";
 import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, RotateCcwIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData, OwedNarrationData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
+import { CourseFileLinksProvider } from "@/components/course-file-link";
 import { PluginQuestionDock } from "./plugin-question-dock";
 import { PluginQuestionPart } from "./plugin-question-part";
 import { pluginQuestionKeySuppressed, composingQuestionKey } from "./plugin-question-keys";
@@ -1991,6 +1992,7 @@ export function Chat({
 		>
 		<JobsContext.Provider value={jobs}>
 		<CitationActionsContext.Provider value={citationActions}>
+		<CourseFileLinksProvider chatId={chatId}>
 		{/* The session surface: the transcript column (header + scroller) and
 		    the plan-tree panel as full-height SIBLINGS — the panel spans top to
 		    bottom exactly like the left sidebar, and the header (name + phase
@@ -2726,6 +2728,7 @@ export function Chat({
 				</div>
 			</div>
 		</div>
+		</CourseFileLinksProvider>
 		</CitationActionsContext.Provider>
 		</JobsContext.Provider>
 		</SessionMermaidContext.Provider>

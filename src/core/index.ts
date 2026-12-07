@@ -125,3 +125,4 @@ export * from "./course-replace.ts";
 export { examFocusNotesFor } from "./course-notes.ts";
 export * from "./contracts/formula-sheet.ts";
 export * from "./formula-file.ts";
+export * from "./file-links.ts";

@@ -1,6 +1,6 @@
 # 050 — File names in the chat open the file
 
-Status: **approved** 2026-12-07 (part 1 full). Runs after plan 049.
+Status: **approved** 2026-12-07 (part 1 full). **Done** 2026-12-07, green.
 
 ## Context
 
@@ -51,5 +51,5 @@ In the installed app, Regelungssysteme chat: `RS_2526.pdf` shows without "[block
 
 | Part | Status |
 |---|---|
-| 1 Course file links in chat text | not started |
+| 1 Course file links in chat text | green 2026-12-07 |
 | Build and install | not started |
