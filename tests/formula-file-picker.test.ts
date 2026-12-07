@@ -22,11 +22,11 @@ function fixture() {
 	return { win, mainFrame, event, deps, saveCalls, openCalls };
 }
 
-// plan 049 part 4: mode "new" calls showSaveDialog with Formulas.md and Markdown filter
-it('mode "new" uses showSaveDialog with Formulas.md default and Markdown filter', async () => {
+// plan 051 part 2: new files are offered as Exam notes.md
+it('mode "new" uses showSaveDialog with Exam notes.md default and Markdown filter', async () => {
 	const f = fixture();
 	assert.equal(await pickFormulaFile(f.event, "new", f.deps), "/course/Formulas.md");
-	assert.deepEqual(f.saveCalls, [[f.win, { defaultPath: "Formulas.md", filters: [{ name: "Markdown", extensions: ["md"] }] }]]);
+	assert.deepEqual(f.saveCalls, [[f.win, { defaultPath: "Exam notes.md", filters: [{ name: "Markdown", extensions: ["md"] }] }]]);
 	assert.deepEqual(f.openCalls, []);
 });
 

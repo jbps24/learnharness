@@ -1,6 +1,6 @@
 # 051 — The formula sheet also collects knowledge questions, and marks what went wrong
 
-Status: **approved** 2026-12-07 (both parts full). Runs after plans 049 and 050.
+Status: **approved** 2026-12-07 (both parts full). **Done** 2026-12-07, both parts green; installed as LearnHarness Local 2026-12-07 23:29.
 
 ## Owner decisions (2026-12-07)
 
@@ -93,6 +93,6 @@ In the installed app: two exams that ask nearly the same thing give one entry wi
 
 | Part | Status |
 |---|---|
-| 1 Question entries and marks | not started |
-| 2 Collect and judge | not started |
-| Build and install | not started |
+| 1 Question entries and marks | green 2026-12-07 |
+| 2 Collect and judge | green 2026-12-07 |
+| Build and install | installed 2026-12-07 23:29 |

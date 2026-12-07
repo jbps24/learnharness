@@ -7,6 +7,12 @@ export interface FormulaEntry {
 	example: { source: string; text: string };
 	course?: { file: string; pages?: string }; // absent = the tutor's method
 	exams: string[]; // "06.02.2026 A4b"
+	kind?: "question"; // absent = recipe
+	question?: string;
+	answer?: string;
+	mark?: "open" | "later";
+	markedAt?: number;
+	variants?: Array<{ text: string; exam: string }>;
 	written?: string; // fingerprint of the text last written
 	frozen?: "edited" | "deleted";
 }

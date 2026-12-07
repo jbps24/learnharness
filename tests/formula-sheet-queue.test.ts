@@ -246,6 +246,10 @@ describe("formula-sheet queue", () => {
 				return {
 					value: {
 						language: "en",
+						results: [
+							{ from: 1, result: "right" },
+							{ from: 2, result: "right" },
+						],
 						newEntries: [
 							{
 								nodeId: "n1",
@@ -254,9 +258,10 @@ describe("formula-sheet queue", () => {
 								steps: ["Solve characteristic polynomial"],
 								example: { source: "RS_2526", text: "$\\lambda = 2$" },
 								route: null,
-								exams: ["RS_2526"],
+								exams: [{ exam: "RS_2526", from: 1 }],
 							},
 						],
+						newQuestions: [],
 						seenAgain: [],
 					},
 					routes: [],
@@ -298,7 +303,7 @@ describe("formula-sheet queue", () => {
 			let calls = 0;
 			const collector: FormulaCollector = async () => {
 				calls += 1;
-				return { value: { language: "en", newEntries: [], seenAgain: [] }, routes: [] };
+				return { value: { language: "en", results: [], newEntries: [], newQuestions: [], seenAgain: [] }, routes: [] };
 			};
 
 			for (const chat of [
@@ -336,7 +341,7 @@ describe("formula-sheet queue", () => {
 				jobStore,
 				collector: async () => {
 					calls += 1;
-					return { value: { language: "en", newEntries: [], seenAgain: [] }, routes: [] };
+					return { value: { language: "en", results: [], newEntries: [], newQuestions: [], seenAgain: [] }, routes: [] };
 				},
 				readFile: readFormulaFile,
 				writeFile: writeFormulaFile,
@@ -367,7 +372,16 @@ describe("formula-sheet queue", () => {
 					attempt += 1;
 					if (attempt === 1) throw new Error("boom");
 					return {
-						value: { language: "en", newEntries: [], seenAgain: [] },
+						value: {
+							language: "en",
+							results: [
+								{ from: 1, result: "unclear" },
+								{ from: 2, result: "unclear" },
+							],
+							newEntries: [],
+							newQuestions: [],
+							seenAgain: [],
+						},
 						routes: [],
 					};
 				},
@@ -409,7 +423,7 @@ describe("formula-sheet queue", () => {
 				collector: async (input) => {
 					seenKeys.push(input.questions.map((q) => q.key));
 					if (shouldFail) throw new Error("fail");
-					return { value: { language: "en", newEntries: [], seenAgain: [] }, routes: [] };
+					return { value: { language: "en", results: [{ from: 1, result: "right" }], newEntries: [], newQuestions: [], seenAgain: [] }, routes: [] };
 				},
 				readFile: readFormulaFile,
 				writeFile: writeFormulaFile,
@@ -449,7 +463,19 @@ describe("formula-sheet queue", () => {
 				collector: async (input) => {
 					seenKeys.push(input.questions.map((q) => q.key));
 					if (shouldFail) throw new Error("fail");
-					return { value: { language: "en", newEntries: [], seenAgain: [] }, routes: [] };
+					return {
+						value: {
+							language: "en",
+							results: [
+								{ from: 1, result: "right" },
+								{ from: 2, result: "right" },
+							],
+							newEntries: [],
+							newQuestions: [],
+							seenAgain: [],
+						},
+						routes: [],
+					};
 				},
 				readFile: readFormulaFile,
 				writeFile: writeFormulaFile,
@@ -475,7 +501,7 @@ describe("formula-sheet queue", () => {
 			jobStore,
 			collector: async () => {
 				calls += 1;
-				return { value: { language: "en", newEntries: [], seenAgain: [] }, routes: [] };
+				return { value: { language: "en", results: [], newEntries: [], newQuestions: [], seenAgain: [] }, routes: [] };
 			},
 			readFile: () => ({ ok: false, error: "failed" }),
 			writeFile: writeFormulaFile,
@@ -501,6 +527,10 @@ describe("formula-sheet queue", () => {
 				collector: async () => ({
 					value: {
 						language: "en",
+						results: [
+							{ from: 1, result: "right" },
+							{ from: 2, result: "right" },
+						],
 						newEntries: [
 							{
 								nodeId: "n1",
@@ -509,9 +539,10 @@ describe("formula-sheet queue", () => {
 								steps: ["s"],
 								example: { source: "RS_2526", text: "e" },
 								route: null,
-								exams: ["RS_2526"],
+								exams: [{ exam: "RS_2526", from: 1 }],
 							},
 						],
+						newQuestions: [],
 						seenAgain: [],
 					},
 					routes: [],
@@ -555,7 +586,19 @@ describe("formula-sheet queue", () => {
 				jobStore,
 				collector: async () => {
 					if (fail) throw new Error("boom");
-					return { value: { language: "en", newEntries: [], seenAgain: [] }, routes: [] };
+					return {
+						value: {
+							language: "en",
+							results: [
+								{ from: 1, result: "right" },
+								{ from: 2, result: "right" },
+							],
+							newEntries: [],
+							newQuestions: [],
+							seenAgain: [],
+						},
+						routes: [],
+					};
 				},
 				readFile: readFormulaFile,
 				writeFile: (...args) => {
@@ -628,6 +671,10 @@ describe("formula-sheet queue", () => {
 					return {
 						value: {
 							language: "en",
+							results: [
+								{ from: 1, result: "right" },
+								{ from: 2, result: "right" },
+							],
 							newEntries: [
 								{
 									nodeId: "n1",
@@ -636,9 +683,10 @@ describe("formula-sheet queue", () => {
 									steps: ["Step"],
 									example: { source: "RS_2526", text: "1" },
 									route: null,
-									exams: ["RS_2526"],
+									exams: [{ exam: "RS_2526", from: 1 }],
 								},
 							],
+							newQuestions: [],
 							seenAgain: [],
 						},
 						routes: [],
@@ -700,7 +748,16 @@ describe("formula-sheet queue", () => {
 					const edited = initial.replace("#### Old Title", "#### User Edited Title");
 					fs.writeFileSync(filePath, edited);
 					return {
-						value: { language: "en", newEntries: [], seenAgain: [] },
+						value: {
+							language: "en",
+							results: [
+								{ from: 1, result: "right" },
+								{ from: 2, result: "right" },
+							],
+							newEntries: [],
+							newQuestions: [],
+							seenAgain: [],
+						},
 						routes: [],
 					};
 				},
@@ -737,6 +794,10 @@ describe("formula-sheet queue", () => {
 					return {
 						value: {
 							language: "en",
+							results: [
+								{ from: 1, result: "right" },
+								{ from: 2, result: "right" },
+							],
 							newEntries: [
 								{
 									nodeId: "n1",
@@ -745,9 +806,10 @@ describe("formula-sheet queue", () => {
 									steps: ["s"],
 									example: { source: "RS_2526", text: "e" },
 									route: null,
-									exams: ["RS_2526"],
+									exams: [{ exam: "RS_2526", from: 1 }],
 								},
 							],
+							newQuestions: [],
 							seenAgain: [],
 						},
 						routes: [],
@@ -798,7 +860,7 @@ describe("formula-sheet queue", () => {
 						releaseFirst();
 						await gate;
 					}
-					return { value: { language: "en", newEntries: [], seenAgain: [] }, routes: [] };
+					return { value: { language: "en", results: [{ from: 1, result: "right" }], newEntries: [], newQuestions: [], seenAgain: [] }, routes: [] };
 				},
 				readFile: readFormulaFile,
 				writeFile: writeFormulaFile,
@@ -868,7 +930,19 @@ describe("formula-sheet queue", () => {
 				jobStore,
 				collector: async (input) => {
 					input.onUsage?.({ input: 100, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 120, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, "openai:gpt-4o");
-					return { value: { language: "en", newEntries: [], seenAgain: [] }, routes: [] };
+					return {
+						value: {
+							language: "en",
+							results: [
+								{ from: 1, result: "right" },
+								{ from: 2, result: "right" },
+							],
+							newEntries: [],
+							newQuestions: [],
+							seenAgain: [],
+						},
+						routes: [],
+					};
 				},
 				readFile: readFormulaFile,
 				writeFile: writeFormulaFile,
@@ -964,7 +1038,7 @@ describe("formula-sheet queue", () => {
 				jobStore,
 				collector: async () => {
 					calls += 1;
-					return { value: { language: "en", newEntries: [], seenAgain: [] }, routes: [] };
+					return { value: { language: "en", results: [], newEntries: [], newQuestions: [], seenAgain: [] }, routes: [] };
 				},
 				readFile: readFormulaFile,
 				writeFile: writeFormulaFile,

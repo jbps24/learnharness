@@ -27,6 +27,15 @@ export interface FormulaEntry {
         pages?: string;
     };
     exams: string[];
+    kind?: "question";
+    question?: string;
+    answer?: string;
+    mark?: "open" | "later";
+    markedAt?: number;
+    variants?: Array<{
+        text: string;
+        exam: string;
+    }>;
     written?: string;
     frozen?: "edited" | "deleted";
 }
@@ -46,6 +55,12 @@ export interface FormulaEntry {
 - [course.file](#formulaentry-coursefile)
 - [course.pages](#formulaentry-coursepages)
 - [exams](#formulaentry-exams)
+- [kind](#formulaentry-kind)
+- [question](#formulaentry-question)
+- [answer](#formulaentry-answer)
+- [mark](#formulaentry-mark)
+- [markedAt](#formulaentry-markedat)
+- [variants](#formulaentry-variants)
 - [written](#formulaentry-written)
 - [frozen](#formulaentry-frozen)
 
@@ -125,6 +140,45 @@ pages?: string;
 
 ```ts
 exams: string[];
+```
+
+### FormulaEntry kind
+
+```ts
+kind?: "question";
+```
+
+### FormulaEntry question
+
+```ts
+question?: string;
+```
+
+### FormulaEntry answer
+
+```ts
+answer?: string;
+```
+
+### FormulaEntry mark
+
+```ts
+mark?: "open" | "later";
+```
+
+### FormulaEntry markedAt
+
+```ts
+markedAt?: number;
+```
+
+### FormulaEntry variants
+
+```ts
+variants?: Array<{
+    text: string;
+    exam: string;
+}>;
 ```
 
 ### FormulaEntry written

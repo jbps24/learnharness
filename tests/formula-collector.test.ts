@@ -30,7 +30,7 @@ function fixtureInput(abortSignal: AbortSignal) {
 		conflicts: [],
 	};
 	const questions: AnsweredExamQuestion[] = [
-		{ key: "a1:c1", nodeId: "n1", taught: "RS_2526.pdf", question: "Q", solution: "S", answer: "A", reply: "R" },
+		{ key: "a1:c1", nodeId: "n1", taught: "RS_2526.pdf", question: "Q", solution: "S", answer: "A", reply: "R", at: 0 },
 	];
 	return { chatId: "chat-1", questions, tree, material, entries: [], abortSignal };
 }
@@ -49,6 +49,7 @@ describe("createFormulaCollector", () => {
 	it("retries an invalid submit_formulas call and returns the subsequent valid submit", async () => {
 		const invalid = {
 			language: "en",
+			results: [{ from: 1, result: "right" }],
 			newEntries: [
 				{
 					nodeId: "unknown-node",
@@ -57,13 +58,15 @@ describe("createFormulaCollector", () => {
 					steps: ["Step"],
 					example: { source: "06.02.2026", text: "ex" },
 					route: null,
-					exams: ["06.02.2026"],
+					exams: [{ exam: "06.02.2026", from: 1 }],
 				},
 			],
+			newQuestions: [],
 			seenAgain: [],
 		};
 		const valid = {
 			language: "en",
+			results: [{ from: 1, result: "right" }],
 			newEntries: [
 				{
 					nodeId: "n1",
@@ -72,9 +75,10 @@ describe("createFormulaCollector", () => {
 					steps: ["Solve $\\det(A-\\lambda I)=0$"],
 					example: { source: "06.02.2026", text: "ex" },
 					route: null,
-					exams: ["06.02.2026"],
+					exams: [{ exam: "06.02.2026", from: 1 }],
 				},
 			],
+			newQuestions: [],
 			seenAgain: [],
 		};
 
@@ -99,6 +103,7 @@ describe("createFormulaCollector", () => {
 	it("allows up to four turns when retrying invalid submit_formulas calls", async () => {
 		const invalid = {
 			language: "en",
+			results: [{ from: 1, result: "right" }],
 			newEntries: [
 				{
 					nodeId: "unknown-node",
@@ -107,13 +112,15 @@ describe("createFormulaCollector", () => {
 					steps: ["Step"],
 					example: { source: "06.02.2026", text: "ex" },
 					route: null,
-					exams: ["06.02.2026"],
+					exams: [{ exam: "06.02.2026", from: 1 }],
 				},
 			],
+			newQuestions: [],
 			seenAgain: [],
 		};
 		const valid = {
 			language: "en",
+			results: [{ from: 1, result: "right" }],
 			newEntries: [
 				{
 					nodeId: "n1",
@@ -122,9 +129,10 @@ describe("createFormulaCollector", () => {
 					steps: ["Solve $\\det(A-\\lambda I)=0$"],
 					example: { source: "06.02.2026", text: "ex" },
 					route: null,
-					exams: ["06.02.2026"],
+					exams: [{ exam: "06.02.2026", from: 1 }],
 				},
 			],
+			newQuestions: [],
 			seenAgain: [],
 		};
 		const engine = fauxEngine([
@@ -143,6 +151,7 @@ describe("createFormulaCollector", () => {
 	it("returns prompt routes, validates seenAgain against input entries, and forwards model to onUsage", async () => {
 		const valid = {
 			language: "en",
+			results: [{ from: 1, result: "right" }],
 			newEntries: [
 				{
 					nodeId: "n1",
@@ -151,10 +160,11 @@ describe("createFormulaCollector", () => {
 					steps: ["Follow route"],
 					example: { source: "06.02.2026", text: "ex" },
 					route: 1,
-					exams: ["06.02.2026"],
+					exams: [{ exam: "06.02.2026", from: 1 }],
 				},
 			],
-			seenAgain: [{ entryId: "f1", exam: "07.02.2026" }],
+			newQuestions: [],
+			seenAgain: [{ entryId: "f1", exam: "07.02.2026", from: 1 }],
 		};
 		const engine = fauxEngine([
 			fauxAssistantMessage([fauxToolCall("submit_formulas", valid as ToolCall["arguments"], { id: "s1" })], { stopReason: "toolUse" }),

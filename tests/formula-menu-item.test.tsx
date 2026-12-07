@@ -114,7 +114,7 @@ describe("FormulaMenuItem", () => {
 		assert.equal(f.container.querySelector('[data-testid="ctx-formulas"]'), null);
 	});
 
-	// plan 049 part 4: never used -> Collect formulas, click shows New file…, Existing file… (no Continue)
+	// plan 049 part 4: never used -> Collect exam notes, click shows New file…, Existing file… (no Continue)
 	it("never used state renders unchecked and clicking reveals New file and Existing file", async () => {
 		const f = setupDom({ chooseFormulaFile: async () => null });
 		f.render({ id: "c1", kind: "teach" });
@@ -122,7 +122,7 @@ describe("FormulaMenuItem", () => {
 		assert.ok(row);
 		assert.equal(row.getAttribute("role"), "menuitemcheckbox");
 		assert.equal(row.getAttribute("aria-checked"), "false");
-		assert.match(row.textContent ?? "", /Collect formulas/);
+		assert.match(row.textContent ?? "", /Collect exam notes/);
 
 		await click(f.dom, row);
 		assert.equal(f.container.querySelector('[data-testid="ctx-formulas-continue"]'), null);
@@ -131,13 +131,13 @@ describe("FormulaMenuItem", () => {
 		assert.equal(f.container.querySelector('[data-testid="ctx-formulas-off"]'), null);
 	});
 
-	// plan 049 part 4: off with stored file -> Collect formulas, click shows Continue with <fileName>, New file…, Existing file…
+	// plan 049 part 4: off with stored file -> Collect exam notes, click shows Continue with <fileName>, New file…, Existing file…
 	it("off state with stored file reveals Continue with fileName alongside New and Existing", async () => {
 		const f = setupDom({ chooseFormulaFile: async () => null });
 		f.render({ id: "c1", kind: "teach", formulaSheet: { enabled: false, fileName: "Formulas.md" } });
 		const row = f.container.querySelector('[data-testid="ctx-formulas"]')!;
 		assert.equal(row.getAttribute("aria-checked"), "false");
-		assert.match(row.textContent ?? "", /Collect formulas/);
+		assert.match(row.textContent ?? "", /Collect exam notes/);
 
 		await click(f.dom, row);
 		assert.match(f.container.querySelector('[data-testid="ctx-formulas-continue"]')?.textContent ?? "", /Continue with Formulas\.md/);
@@ -145,7 +145,7 @@ describe("FormulaMenuItem", () => {
 		assert.ok(f.container.querySelector('[data-testid="ctx-formulas-existing"]'));
 	});
 
-	// plan 049 part 4: on -> CheckIcon + Collect formulas + <fileName>, click turns it off
+	// plan 049 part 4: on -> CheckIcon + Collect exam notes + <fileName>, click turns it off
 	it("on state renders checked with CheckIcon and fileName and click turns it off", async () => {
 		const events: string[] = [];
 		const f = setupDom({ chooseFormulaFile: async () => null });
@@ -157,7 +157,7 @@ describe("FormulaMenuItem", () => {
 		assert.equal(row.getAttribute("role"), "menuitemcheckbox");
 		assert.equal(row.getAttribute("aria-checked"), "true");
 		assert.ok(row.querySelector("svg"), "renders CheckIcon");
-		assert.match(row.textContent ?? "", /Collect formulas/);
+		assert.match(row.textContent ?? "", /Collect exam notes/);
 		assert.match(row.textContent ?? "", /Formulas\.md/);
 
 		await click(f.dom, row);
@@ -176,7 +176,7 @@ describe("FormulaMenuItem", () => {
 		const row = f.container.querySelector('[data-testid="ctx-formulas"]')!;
 		assert.equal(row.getAttribute("aria-checked"), "true");
 		assert.ok(row.querySelector("svg"), "renders CheckIcon");
-		assert.match(row.textContent ?? "", /Collect formulas/);
+		assert.match(row.textContent ?? "", /Collect exam notes/);
 		assert.match(row.textContent ?? "", /Last update failed/);
 
 		await click(f.dom, row);
@@ -191,7 +191,7 @@ describe("FormulaMenuItem", () => {
 		const row = f.container.querySelector('[data-testid="ctx-formulas"]')!;
 		assert.equal(row.getAttribute("aria-checked"), "true");
 		assert.ok(row.querySelector("svg"), "renders CheckIcon");
-		assert.match(row.textContent ?? "", /Collect formulas/);
+		assert.match(row.textContent ?? "", /Collect exam notes/);
 		assert.match(row.textContent ?? "", /File not found/);
 
 		await click(f.dom, row);

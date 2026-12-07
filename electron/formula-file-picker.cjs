@@ -9,7 +9,7 @@ async function pickFormulaFile(event, mode, { BrowserWindow, dialog, trustedAppW
 	const win = BrowserWindow.fromWebContents(event.sender);
 	if (!trustedAppWindows.has(win) || !trustedSender(event, origin, BrowserWindow)) throw new Error("Untrusted desktop request.");
 	if (mode === "new") {
-		const result = await dialog.showSaveDialog(win, { defaultPath: "Formulas.md", filters: FILTERS });
+		const result = await dialog.showSaveDialog(win, { defaultPath: "Exam notes.md", filters: FILTERS });
 		if (result.canceled || !result.filePath) return null;
 		return /\.md$/i.test(result.filePath) ? result.filePath : `${result.filePath}.md`;
 	}

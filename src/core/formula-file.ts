@@ -11,6 +11,13 @@ const LABELS = {
 		appears: "Kommt vor in",
 		page: "S.",
 		tutor: "Weg des Tutors, nicht aus deinen Unterlagen",
+		question: "F",
+		answer: "A",
+		variants: "Varianten",
+		status: "Stand",
+		open: "⚠ noch nicht richtig beantwortet",
+		later: "✓ erst falsch, später richtig",
+		questions: "Wissensfragen",
 	},
 	en: {
 		formulas: "Formulas",
@@ -20,23 +27,43 @@ const LABELS = {
 		appears: "Appears in",
 		page: "p.",
 		tutor: "Tutor's method, not from your course material",
+		question: "Q",
+		answer: "A",
+		variants: "Variants",
+		status: "Status",
+		open: "⚠ not answered correctly yet",
+		later: "✓ wrong at first, right later",
+		questions: "Knowledge questions",
 	},
 } as const;
 
 /** One entry as Markdown, without the entry comments and without a trailing newline. */
 export function renderFormulaEntry(entry: FormulaEntry, language: "de" | "en"): string {
 	const l = LABELS[language];
-	const out: string[] = [`#### ${entry.title}`, ""];
-	if (entry.formulas.length > 0) {
-		out.push(`**${l.formulas}:**`);
-		for (const f of entry.formulas) out.push(`- ${f}`);
+	const out: string[] = [];
+	const variants = (): void => {
+		if (!entry.variants || entry.variants.length === 0) return;
+		out.push(`**${l.variants}**`);
+		for (const v of entry.variants) out.push(`- ${v.text} (${v.exam})`);
 		out.push("");
+	};
+	if (entry.kind === "question") {
+		out.push(`**${l.question}:** ${entry.question ?? ""}`, "", `**${l.answer}:** ${entry.answer ?? ""}`, "");
+		variants();
+	} else {
+		out.push(`#### ${entry.title}`, "");
+		if (entry.formulas.length > 0) {
+			out.push(`**${l.formulas}:**`);
+			for (const f of entry.formulas) out.push(`- ${f}`);
+			out.push("");
+		}
+		out.push(`**${l.recipe}**`);
+		entry.steps.forEach((s, i) => out.push(`${i + 1}. ${s}`));
+		out.push("");
+		out.push(`**${l.example}** (${entry.example.source}): ${entry.example.text}`);
+		out.push("");
+		variants();
 	}
-	out.push(`**${l.recipe}**`);
-	entry.steps.forEach((s, i) => out.push(`${i + 1}. ${s}`));
-	out.push("");
-	out.push(`**${l.example}** (${entry.example.source}): ${entry.example.text}`);
-	out.push("");
 	let source: string;
 	if (entry.course) {
 		source = entry.course.pages ? `${entry.course.file}, ${l.page} ${entry.course.pages}` : entry.course.file;
@@ -46,6 +73,10 @@ export function renderFormulaEntry(entry: FormulaEntry, language: "de" | "en"): 
 	out.push(`**${l.source}:** ${source}`);
 	out.push("");
 	out.push(`**${l.appears}:** ${entry.exams.join(" · ")}`);
+	if (entry.mark) {
+		out.push("");
+		out.push(`**${l.status}:** ${entry.mark === "open" ? l.open : l.later}`);
+	}
 	return out.join("\n");
 }
 
@@ -76,6 +107,7 @@ interface Parsed {
 	entries: Map<string, { start: number; end: number }>;
 	units: { id: string; idx: number }[];
 	topics: { id: string; idx: number }[];
+	questions: { id: string; idx: number }[];
 }
 
 function parseBlock(lines: string[], chatId: string): Parsed | null {
@@ -87,6 +119,7 @@ function parseBlock(lines: string[], chatId: string): Parsed | null {
 	const entries = new Map<string, { start: number; end: number }>();
 	const units: Parsed["units"] = [];
 	const topics: Parsed["topics"] = [];
+	const questions: Parsed["questions"] = [];
 	let open: { id: string; start: number } | null = null;
 	for (let i = s + 1; i < e; i++) {
 		const c = clean(lines[i]!);
@@ -108,9 +141,11 @@ function parseBlock(lines: string[], chatId: string): Parsed | null {
 		if (unit) units.push({ id: unit[1]!, idx: i });
 		const topic = /^<!-- lh:topic (\S+) -->$/.exec(c);
 		if (topic) topics.push({ id: topic[1]!, idx: i });
+		const question = /^<!-- lh:questions (\S+) -->$/.exec(c);
+		if (question) questions.push({ id: question[1]!, idx: i });
 	}
 	if (open) return null;
-	return { s, e, entries, units, topics };
+	return { s, e, entries, units, topics, questions };
 }
 
 function bodyFingerprint(lines: string[], start: number, end: number): string {
@@ -155,22 +190,40 @@ function insertEntry(
 		...renderFormulaEntry(entry, language).split("\n"),
 		"<!-- /lh:entry -->",
 	];
+	const isQuestion = entry.kind === "question";
+	const questionHead = [
+		`<!-- lh:questions ${entry.nodeId} -->`,
+		`#### ${LABELS[language].questions}`,
+		"",
+	];
 	const node = tree.nodes.find((n) => n.id === entry.nodeId);
 	const topicChunk = [`<!-- lh:topic ${entry.nodeId} -->`, `### ${node?.title ?? entry.nodeId}`, ""];
 	const unit = (tree.units ?? []).find((u) => u.nodeIds.includes(entry.nodeId));
+	const newTopicEntry = isQuestion ? [...questionHead, ...entryLines] : entryLines;
 
 	let at: number;
 	let chunk: string[];
 	const topic = parsed.topics.find((t) => t.id === entry.nodeId);
 	if (topic) {
 		const range = nextMarker(topic.idx);
-		let anchor = -1;
-		for (const { start, end } of parsed.entries.values()) {
-			if (start > topic.idx && end < range && end > anchor) anchor = end;
+		const qm = parsed.questions.find((q) => q.id === entry.nodeId && q.idx > topic.idx && q.idx < range);
+		const inTopic = [...parsed.entries.values()].filter((x) => x.start > topic.idx && x.end < range);
+		const lastEnd = (list: { end: number }[]): number => list.reduce((m, x) => (x.end > m ? x.end : m), -1);
+		let anchor: number;
+		if (isQuestion && !qm) {
+			anchor = lastEnd(inTopic);
+			chunk = [...questionHead, ...entryLines];
+		} else if (isQuestion && qm) {
+			anchor = lastEnd(inTopic.filter((x) => x.start > qm.idx));
+			if (anchor < 0) anchor = qm.idx + 1;
+			chunk = entryLines;
+		} else {
+			anchor = lastEnd(qm ? inTopic.filter((x) => x.start < qm.idx) : inTopic);
+			if (anchor < 0 && qm) anchor = qm.idx - 1;
+			chunk = entryLines;
 		}
 		if (anchor < 0) anchor = clean(lines[topic.idx + 1] ?? "").startsWith("#") ? topic.idx + 1 : topic.idx;
 		at = anchor + 1;
-		chunk = entryLines;
 	} else {
 		const rank = nodeRank(tree, entry.nodeId);
 		const firstLater = (scope: { id: string; idx: number }[]) =>
@@ -180,18 +233,18 @@ function insertEntry(
 			// no unit (plan without units, or unknown topic): topics at block level
 			const later = (tree.units ?? []).length === 0 ? firstLater(parsed.topics) : undefined;
 			at = later ? later.idx : afterLastContent(lines, s + 1, e);
-			chunk = [...topicChunk, ...entryLines];
+			chunk = [...topicChunk, ...newTopicEntry];
 		} else if (unitMark) {
 			const unitEnd = parsed.units.find((u) => u.idx > unitMark.idx)?.idx ?? e;
 			const inUnit = parsed.topics.filter((t) => t.idx > unitMark.idx && t.idx < unitEnd);
 			const later = firstLater(inUnit);
 			at = later ? later.idx : afterLastContent(lines, unitMark.idx + 1, unitEnd);
-			chunk = [...topicChunk, ...entryLines];
+			chunk = [...topicChunk, ...newTopicEntry];
 		} else {
 			const rankU = unitRank(tree, unit.id);
 			const later = parsed.units.find((u) => unitRank(tree, u.id) > rankU);
 			at = later ? later.idx : afterLastContent(lines, s + 1, e);
-			chunk = [`<!-- lh:unit ${unit.id} -->`, `## ${unit.title}`, "", ...topicChunk, ...entryLines];
+			chunk = [`<!-- lh:unit ${unit.id} -->`, `## ${unit.title}`, "", ...topicChunk, ...newTopicEntry];
 		}
 	}
 	const out = [...chunk];

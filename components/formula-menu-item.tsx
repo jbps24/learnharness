@@ -70,7 +70,7 @@ export function FormulaMenuItem({ chat, onClose, onRefresh }: {
 				<span className="flex min-w-0 flex-col">
 					<span className="flex items-center gap-1.5">
 						{on && <CheckIcon className="size-3 shrink-0" />}
-						Collect formulas
+						Collect exam notes
 					</span>
 					{on && sheet?.fileName && <span className="truncate text-[11px] text-muted-foreground">{sheet.fileName}</span>}
 					{on && sheet?.error === "failed" && <span className="text-[11px] text-muted-foreground">Last update failed</span>}

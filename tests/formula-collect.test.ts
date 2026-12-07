@@ -318,6 +318,7 @@ describe("answeredExamQuestions", () => {
 describe("formulaBatches", () => {
 	const smallQ = (i: number): AnsweredExamQuestion => ({
 		key: `a${i}:c${i}`,
+		at: 0,
 		nodeId: "n1",
 		taught: "t",
 		question: "q",
@@ -344,6 +345,7 @@ describe("formulaBatches", () => {
 	it("splits by 40,000-character limit and puts a 50,000-character question alone", () => {
 		const big: AnsweredExamQuestion = {
 			key: "big:1",
+			at: 0,
 			taught: "x".repeat(50_000),
 			question: "q",
 			solution: "s",
@@ -359,6 +361,7 @@ describe("formulaBatches", () => {
 	it("counts all text fields together when filling a batch", () => {
 		const mid = (key: string): AnsweredExamQuestion => ({
 			key,
+			at: 0,
 			taught: "x".repeat(5_000),
 			question: "x".repeat(5_000),
 			solution: "x".repeat(5_000),
@@ -441,7 +444,7 @@ describe("buildFormulaPrompt", () => {
 			examPatterns: patterns,
 		});
 		const questions: AnsweredExamQuestion[] = [
-			{ key: "a1:c1", taught: "RS_2526.pdf", question: "Q1", solution: "S1", answer: "A1", reply: "R1" },
+			{ key: "a1:c1", at: 0, taught: "RS_2526.pdf", question: "Q1", solution: "S1", answer: "A1", reply: "R1" },
 		];
 		const res = buildFormulaPrompt({ questions, tree: baseTree(), material: mat, entries: [] });
 		assert.equal(res.routes.length, 2);
@@ -469,7 +472,7 @@ describe("buildFormulaPrompt", () => {
 			],
 		});
 		const questions: AnsweredExamQuestion[] = [
-			{ key: "a1:c1", nodeId: "n1", taught: "RS_2526.pdf", question: "Q1", solution: "S1", answer: "A1", reply: "R1" },
+			{ key: "a1:c1", at: 0, nodeId: "n1", taught: "RS_2526.pdf", question: "Q1", solution: "S1", answer: "A1", reply: "R1" },
 		];
 		const res = buildFormulaPrompt({ questions, tree: baseTree(), material: mat, entries: [] });
 		assert.equal(res.routes.length, 1);
@@ -494,11 +497,15 @@ describe("formulaSubmitProblem", () => {
 			exams: ["06.02.2026"],
 		},
 	];
-	const ctx = { tree: baseTree(), routes, entries };
+	const questions: AnsweredExamQuestion[] = [
+		{ key: "a1:c1", at: 0, nodeId: "n1", taught: "RS_2526.pdf", question: "Q1", solution: "S1", answer: "A1", reply: "R1" },
+	];
+	const ctx = { tree: baseTree(), routes, entries, questions };
 
 	function validSubmit(): FormulaSubmit {
 		return {
 			language: "de",
+			results: [{ from: 1, result: "right" }],
 			newEntries: [
 				{
 					nodeId: "n1",
@@ -507,17 +514,21 @@ describe("formulaSubmitProblem", () => {
 					steps: ["Set up $A - \\lambda I$", "Solve for $\\lambda$"],
 					example: { source: "06.02.2026 A4b", text: "det([[2-l,0],[0,3-l]])=0 -> l=2,3" },
 					route: 1,
-					exams: ["06.02.2026 A4b"],
+					exams: [{ exam: "06.02.2026 A4b", from: 1 }],
 				},
 			],
-			seenAgain: [{ entryId: "f1", exam: "07.02.2026 A1" }],
+			newQuestions: [],
+			seenAgain: [{ entryId: "f1", exam: "07.02.2026 A1", from: 1 }],
 		};
 	}
 
 	// plan 049 part 2: a valid value gives null; empty lists are valid
 	it("returns null for valid submit and for empty lists", () => {
 		assert.equal(formulaSubmitProblem(validSubmit(), ctx), null);
-		assert.equal(formulaSubmitProblem({ language: "en", newEntries: [], seenAgain: [] }, ctx), null);
+		assert.equal(
+			formulaSubmitProblem({ language: "en", results: [{ from: 1, result: "right" }], newEntries: [], newQuestions: [], seenAgain: [] }, ctx),
+			null,
+		);
 	});
 
 	// plan 049 part 2: rejects unknown nodeId, bad route, and missing entryId
@@ -591,11 +602,11 @@ describe("formulaSubmitProblem", () => {
 		assert.equal(typeof formulaSubmitProblem(longExampleSource, ctx), "string");
 
 		const emptyExam = validSubmit();
-		emptyExam.newEntries[0]!.exams = [""];
+		emptyExam.newEntries[0]!.exams = [{ exam: "", from: 1 }];
 		assert.equal(typeof formulaSubmitProblem(emptyExam, ctx), "string");
 
 		const longExam = validSubmit();
-		longExam.newEntries[0]!.exams = ["a".repeat(81)];
+		longExam.newEntries[0]!.exams = [{ exam: "a".repeat(81), from: 1 }];
 		assert.equal(typeof formulaSubmitProblem(longExam, ctx), "string");
 
 		const nullRoute = validSubmit();
@@ -645,6 +656,10 @@ describe("applyFormulaSubmit", () => {
 		const snapshot = structuredClone(sheet);
 		const submit: FormulaSubmit = {
 			language: "de",
+			results: [
+				{ from: 1, result: "right" },
+				{ from: 2, result: "right" },
+			],
 			newEntries: [
 				{
 					nodeId: "n1",
@@ -653,7 +668,7 @@ describe("applyFormulaSubmit", () => {
 					steps: ["Do A"],
 					example: { source: "06.02.2026", text: "ex" },
 					route: 1,
-					exams: ["06.02.2026"],
+					exams: [{ exam: "06.02.2026", from: 1 }],
 				},
 				{
 					nodeId: "n1",
@@ -662,13 +677,18 @@ describe("applyFormulaSubmit", () => {
 					steps: ["Do B"],
 					example: { source: "06.02.2026", text: "ex" },
 					route: null,
-					exams: ["06.02.2026"],
+					exams: [{ exam: "06.02.2026", from: 2 }],
 				},
 			],
+			newQuestions: [],
 			seenAgain: [],
 		};
+		const qs: AnsweredExamQuestion[] = [
+			{ key: "a0:c0", at: 100, taught: "", question: "Q0", solution: "S0", answer: "A0", reply: "R0" },
+			{ key: "a1:c1", at: 200, taught: "", question: "Q1", solution: "S1", answer: "A1", reply: "R1" },
+		];
 
-		const next = applyFormulaSubmit(sheet, submit, routes, ["a0:c0", "a1:c1"]);
+		const next = applyFormulaSubmit(sheet, submit, routes, qs);
 		assert.deepEqual(sheet, snapshot);
 		assert.equal(next.nextId, 7);
 		assert.equal(next.entries[0]!.id, "f5");
@@ -699,10 +719,12 @@ describe("applyFormulaSubmit", () => {
 		});
 		const submit: FormulaSubmit = {
 			language: "de",
+			results: [],
 			newEntries: [],
+			newQuestions: [],
 			seenAgain: [
-				{ entryId: "f1", exam: "06.02.2026" },
-				{ entryId: "f1", exam: "07.02.2026" },
+				{ entryId: "f1", exam: "06.02.2026", from: 1 },
+				{ entryId: "f1", exam: "07.02.2026", from: 1 },
 			],
 		};
 		const next = applyFormulaSubmit(sheet, submit, routes, []);

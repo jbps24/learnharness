@@ -101,7 +101,7 @@ export function createFormulaSheetQueue(deps: FormulaSheetQueueDeps): FormulaShe
 				deps.jobStore.updateJob(job.id, { status: "done", activity: "dropped" });
 				return false;
 			}
-			const applied = applyFormulaSubmit(sheet, result.value, result.routes, keys);
+			const applied = applyFormulaSubmit(sheet, result.value, result.routes, batch);
 			save(chatId, applied);
 
 			// Read, sync, write and save with no await in between.

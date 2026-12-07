@@ -155,8 +155,12 @@ The part of a session's history before the drawn history: held, but not drawn un
 _Avoid_: Unloaded messages, older page
 
 **Formula sheet**:
-The learner's Markdown file outside the app that collects the recipes their answered exam tasks needed, sorted by unit and node. The learner's own changes in it always win.
+The learner's Markdown file outside the app that collects the recipes and knowledge questions of the exam tasks they have answered, sorted by unit and node. The learner's own changes in it always win.
 _Avoid_: Cheat sheet, export
+
+**Exam mark**:
+The status line of a formula-sheet entry: not answered correctly yet, or wrong at first and right later. A right answer to the same question in any exam overrides it.
+_Avoid_: Score, grade
 
 **Recipe**:
 One entry of the formula sheet: the formulas, general steps and one short solved example for one kind of exam task, following the course method.

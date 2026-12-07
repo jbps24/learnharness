@@ -6,6 +6,12 @@ import type { FormulaEntry, FormulaSheet } from "./contracts/formula-sheet.ts";
 
 export const FormulaSubmitSchema = Type.Object({
 	language: Type.Union([Type.Literal("de"), Type.Literal("en")]),
+	results: Type.Array(
+		Type.Object({
+			from: Type.Number(),
+			result: Type.Union([Type.Literal("right"), Type.Literal("wrong"), Type.Literal("unclear")]),
+		}),
+	),
 	newEntries: Type.Array(
 		Type.Object({
 			nodeId: Type.String(),
@@ -17,13 +23,34 @@ export const FormulaSubmitSchema = Type.Object({
 				text: Type.String(),
 			}),
 			route: Type.Union([Type.Number(), Type.Null()]),
-			exams: Type.Array(Type.String()),
+			exams: Type.Array(
+				Type.Object({
+					exam: Type.String(),
+					from: Type.Number(),
+				}),
+			),
+		}),
+	),
+	newQuestions: Type.Array(
+		Type.Object({
+			nodeId: Type.String(),
+			question: Type.String(),
+			answer: Type.String(),
+			route: Type.Union([Type.Number(), Type.Null()]),
+			exams: Type.Array(
+				Type.Object({
+					exam: Type.String(),
+					from: Type.Number(),
+				}),
+			),
 		}),
 	),
 	seenAgain: Type.Array(
 		Type.Object({
 			entryId: Type.String(),
 			exam: Type.String(),
+			from: Type.Number(),
+			variant: Type.Optional(Type.String()),
 		}),
 	),
 });
@@ -32,6 +59,7 @@ export type FormulaSubmit = Static<typeof FormulaSubmitSchema>;
 
 export interface AnsweredExamQuestion {
 	key: string; // `${assistant message id}:${toolCallId}`
+	at?: number; // timestamp of the question's tool result message
 	nodeId?: string; // the call's nodeId argument
 	taught: string; // teacher text above the question
 	question: string; // question + details
@@ -134,6 +162,7 @@ export function answeredExamQuestions(
 			const solution = [asText(args.correctAnswer), asText(args.explanation)].filter(Boolean).join("\n");
 			out.push({
 				key: `${message.id}:${block.id}`,
+				at: (messages[resultAt] as { timestamp?: number }).timestamp ?? 0,
 				...(typeof args.nodeId === "string" && args.nodeId ? { nodeId: args.nodeId } : {}),
 				taught,
 				question,
@@ -211,7 +240,21 @@ export function buildFormulaPrompt(input: {
 	});
 	lines.push("", "# Existing entries");
 	if (entries.length === 0) lines.push("(none)");
-	for (const e of entries) lines.push(`- ${e.id} [${e.nodeId}] ${e.title}`);
+	for (const e of entries) {
+		const state = e.frozen === "edited" ? " locked" : e.frozen === "deleted" ? " removed" : "";
+		const isQuestion = e.kind === "question";
+		const head = `- ${e.id} [${e.nodeId}] (${isQuestion ? "question" : "recipe"}${state}) ${isQuestion ? (e.question ?? "") : e.title}`;
+		lines.push(`${head} | exams: ${e.exams.join("; ") || "(none)"}`);
+		if (!topicIds.has(e.nodeId)) continue;
+		if (isQuestion) {
+			lines.push(`  Answer: ${e.answer ?? ""}`);
+		} else {
+			if (e.formulas.length > 0) lines.push(`  Formulas: ${e.formulas.join(" ; ")}`);
+			e.steps.forEach((s, i) => lines.push(`  Step ${i + 1}: ${s}`));
+			lines.push(`  Example (${e.example.source}): ${e.example.text}`);
+		}
+		for (const v of e.variants ?? []) lines.push(`  Variant (${v.exam}): ${v.text}`);
+	}
 	lines.push("", "# Exam patterns");
 	if (patterns.length === 0) lines.push("(none)");
 	for (const p of patterns) lines.push(`- [${p.nodeId}] ${p.source}${p.pages ? `, ${p.pages}` : ""}: ${p.pattern}`);
@@ -240,10 +283,49 @@ function lengthProblem(field: string, v: string, min: number, max: number): stri
 
 export function formulaSubmitProblem(
 	value: FormulaSubmit,
-	ctx: { tree: PlanTree; routes: readonly NodeMethod[]; entries: readonly FormulaEntry[] },
+	ctx: { tree: PlanTree; routes: readonly NodeMethod[]; entries: readonly FormulaEntry[]; questions: readonly AnsweredExamQuestion[] },
 ): string | null {
 	const nodes = new Set(ctx.tree.nodes.map((n) => n.id));
-	const entryIds = new Set(ctx.entries.map((e) => e.id));
+	const entryById = new Map(ctx.entries.map((e) => [e.id, e]));
+	const count = ctx.questions.length;
+	const badFrom = (from: number): boolean => !Number.isInteger(from) || from < 1 || from > count;
+
+	const seen = new Set<number>();
+	for (const [i, r] of value.results.entries()) {
+		if (badFrom(r.from)) return `results[${i}].from must be the number of a given question (1 to ${count}).`;
+		if (seen.has(r.from)) return `results[${i}].from ${r.from} has more than one result.`;
+		seen.add(r.from);
+	}
+	if (seen.size !== count) return `results must hold exactly one result per given question (${count}).`;
+
+	for (const [i, q] of value.newQuestions.entries()) {
+		const at = `newQuestions[${i}]`;
+		if (!nodes.has(q.nodeId)) return `${at}.nodeId "${q.nodeId}" is not a topic of the plan.`;
+		if (q.route !== null) {
+			const route = Number.isInteger(q.route) ? ctx.routes[q.route - 1] : undefined;
+			if (!route) return `${at}.route must be null or the number of a listed course route.`;
+			if (route.nodeId !== q.nodeId) return `${at}.route ${q.route} belongs to another topic than nodeId "${q.nodeId}".`;
+		}
+		const problem =
+			lengthProblem(`${at}.question`, q.question, 1, 600) ??
+			lengthProblem(`${at}.answer`, q.answer, 1, 900) ??
+			(q.exams.length < 1 ? `${at}.exams must name at least one exam.` : null);
+		if (problem) return problem;
+		for (const [j, x] of q.exams.entries()) {
+			const p = lengthProblem(`${at}.exams[${j}]`, x.exam, 1, 80);
+			if (p) return p;
+			if (badFrom(x.from)) return `${at}.exams[${j}].from must be the number of a given question.`;
+		}
+		const texts: Array<[string, string]> = [
+			["nodeId", q.nodeId],
+			["question", q.question],
+			["answer", q.answer],
+			...q.exams.map((x, j): [string, string] => [`exams[${j}]`, x.exam]),
+		];
+		for (const [field, text] of texts) {
+			if (hasComment(text)) return `${at}.${field} must not contain "<!--" or "-->".`;
+		}
+	}
 
 	for (const [i, e] of value.newEntries.entries()) {
 		const at = `newEntries[${i}]`;
@@ -271,8 +353,9 @@ export function formulaSubmitProblem(
 			if (p) return p;
 		}
 		for (const [j, x] of e.exams.entries()) {
-			const p = lengthProblem(`${at}.exams[${j}]`, x, 1, 80);
+			const p = lengthProblem(`${at}.exams[${j}]`, x.exam, 1, 80);
 			if (p) return p;
+			if (badFrom(x.from)) return `${at}.exams[${j}].from must be the number of a given question.`;
 		}
 		const texts: Array<[string, string]> = [
 			["nodeId", e.nodeId],
@@ -281,7 +364,7 @@ export function formulaSubmitProblem(
 			["example.text", e.example.text],
 			...e.formulas.map((f, j): [string, string] => [`formulas[${j}]`, f]),
 			...e.steps.map((s, j): [string, string] => [`steps[${j}]`, s]),
-			...e.exams.map((x, j): [string, string] => [`exams[${j}]`, x]),
+			...e.exams.map((x, j): [string, string] => [`exams[${j}]`, x.exam]),
 		];
 		for (const [field, text] of texts) {
 			if (hasComment(text)) return `${at}.${field} must not contain "<!--" or "-->".`;
@@ -289,10 +372,18 @@ export function formulaSubmitProblem(
 	}
 	for (const [i, s] of value.seenAgain.entries()) {
 		const at = `seenAgain[${i}]`;
-		if (!entryIds.has(s.entryId)) return `${at}.entryId "${s.entryId}" is not an existing entry.`;
+		const entry = entryById.get(s.entryId);
+		if (!entry) return `${at}.entryId "${s.entryId}" is not an existing entry.`;
 		const p = lengthProblem(`${at}.exam`, s.exam, 1, 80);
 		if (p) return p;
 		if (hasComment(s.exam)) return `${at}.exam must not contain "<!--" or "-->".`;
+		if (badFrom(s.from)) return `${at}.from must be the number of a given question.`;
+		if (s.variant !== undefined) {
+			if (entry.frozen) return `${at}.variant is not allowed: entry ${s.entryId} is ${entry.frozen === "edited" ? "locked" : "removed"}.`;
+			const v = lengthProblem(`${at}.variant`, s.variant, 1, 500);
+			if (v) return v;
+			if (hasComment(s.variant)) return `${at}.variant must not contain "<!--" or "-->".`;
+		}
 	}
 	return null;
 }
@@ -301,16 +392,31 @@ export function applyFormulaSubmit(
 	sheet: FormulaSheet,
 	value: FormulaSubmit,
 	routes: readonly NodeMethod[],
-	keys: readonly string[],
+	questions: readonly AnsweredExamQuestion[],
 ): FormulaSheet {
+	const keys = questions.map((q) => q.key);
 	const next = structuredClone(sheet);
 	if (next.entries.length === 0) next.language = value.language;
+	/** Judged questions (their `from` numbers) each touched entry is linked to. */
+	const linked = new Map<string, Set<number>>();
+	const link = (id: string, from: number): void => {
+		const set = linked.get(id) ?? new Set<number>();
+		set.add(from);
+		linked.set(id, set);
+	};
 	for (const s of value.seenAgain) {
 		const entry = next.entries.find((e) => e.id === s.entryId);
-		if (entry && !entry.exams.includes(s.exam)) entry.exams.push(s.exam);
+		if (!entry) continue;
+		if (!entry.exams.includes(s.exam)) entry.exams.push(s.exam);
+		if (s.variant !== undefined) {
+			const variants = (entry.variants ??= []);
+			if (!variants.some((v) => v.text === s.variant)) variants.push({ text: s.variant, exam: s.exam });
+		}
+		link(entry.id, s.from);
 	}
 	for (const e of value.newEntries) {
 		const route = e.route === null ? undefined : routes[e.route - 1];
+		for (const x of e.exams) link(`f${next.nextId}`, x.from);
 		next.entries.push({
 			id: `f${next.nextId}`,
 			nodeId: e.nodeId,
@@ -319,9 +425,41 @@ export function applyFormulaSubmit(
 			steps: [...e.steps],
 			example: { source: e.example.source, text: e.example.text },
 			...(route ? { course: { file: baseName(route.path), ...(route.pages ? { pages: route.pages } : {}) } } : {}),
-			exams: [...new Set(e.exams)],
+			exams: [...new Set(e.exams.map((x) => x.exam))],
 		});
 		next.nextId += 1;
+	}
+	for (const q of value.newQuestions) {
+		const route = q.route === null ? undefined : routes[q.route - 1];
+		for (const x of q.exams) link(`f${next.nextId}`, x.from);
+		next.entries.push({
+			id: `f${next.nextId}`,
+			nodeId: q.nodeId,
+			kind: "question",
+			title: "",
+			formulas: [],
+			steps: [],
+			example: { source: "", text: "" },
+			question: q.question,
+			answer: q.answer,
+			...(route ? { course: { file: baseName(route.path), ...(route.pages ? { pages: route.pages } : {}) } } : {}),
+			exams: [...new Set(q.exams.map((x) => x.exam))],
+		});
+		next.nextId += 1;
+	}
+	for (const [id, froms] of linked) {
+		const entry = next.entries.find((e) => e.id === id)!;
+		const judged = [...froms]
+			.map((from) => ({ result: value.results.find((r) => r.from === from)?.result, at: questions[from - 1]?.at }))
+			.filter((x): x is { result: "right" | "wrong" | "unclear"; at: number } => x.result !== undefined && x.at !== undefined)
+			.sort((a, b) => a.at - b.at);
+		for (const j of judged) {
+			if (entry.markedAt !== undefined && j.at <= entry.markedAt) continue;
+			if (j.result === "unclear") continue;
+			if (j.result === "wrong") entry.mark = "open";
+			else if (entry.mark === "open") entry.mark = "later";
+			entry.markedAt = j.at;
+		}
 	}
 	for (const key of keys) if (!next.handled.includes(key)) next.handled.push(key);
 	return next;
