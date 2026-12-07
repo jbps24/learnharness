@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ChevronDown, ChevronRight, InfoIcon } from "lucide-react";
 import { useServerEvent, useServerResync } from "./server-events.tsx";
-import { usePopoverDismiss } from "./popover-dismiss.ts";
+import { useInteractionLayers } from "./interaction-layers.tsx";
+import { MenuShell } from "./menu-shell.tsx";
 import {
 	CONFLICT_TIP, CourseFileDetailsDialog, RETRY_FAILED_TEXT, RETRY_UNTICKED_TIP, STATUS_LABEL,
 } from "./course-file-details-dialog.tsx";
-import { fileCategory, fileMaterialKind, filePathLabel } from "@/src/core";
+import { fileCategory, fileMaterialKind, filePathLabel, kbdEventForAction } from "@/src/core";
 import type { CourseFile, CourseMaterial } from "@/src/core";
 
 interface CourseResponse {
@@ -34,6 +35,49 @@ function writeOpen(chatId: string, open: boolean) {
 	}
 }
 
+/** A status chip's popover. MenuShell draws it above the whole window: the
+ *  sidebar frame and its session list clip anything drawn inside them. */
+function ChipPopover({ anchorRef, testid, close, children }: {
+	anchorRef: RefObject<HTMLButtonElement | null>;
+	testid: string;
+	close: () => void;
+	children: ReactNode;
+}) {
+	const panelRef = useRef<HTMLDivElement>(null);
+	const controller = useInteractionLayers();
+
+	// A press outside closes it; the chip's own click toggles it. The sidebar
+	// shortcut closes it too: it would otherwise stay behind without its chip.
+	useEffect(() => {
+		const onPointerDown = (e: PointerEvent) => {
+			if (!controller.isElementEligible(panelRef.current)) return;
+			const target = e.target as Node;
+			if (target instanceof Element && target.closest("[data-lh-menu]")) return;
+			if (anchorRef.current?.contains(target)) return;
+			close();
+		};
+		const sidebarToggle = kbdEventForAction("toggle-sidebar");
+		document.addEventListener("pointerdown", onPointerDown);
+		window.addEventListener(sidebarToggle, close);
+		return () => {
+			document.removeEventListener("pointerdown", onPointerDown);
+			window.removeEventListener(sidebarToggle, close);
+		};
+	}, [anchorRef, close, controller]);
+
+	return (
+		<MenuShell anchorRef={anchorRef} testid={testid} preferredSide="down" align="left"
+			menuClass="w-56 rounded-md border bg-card p-2 text-xs shadow-md"
+			onClose={(reason) => {
+				close();
+				if (reason === "escape") anchorRef.current?.focus();
+				return "closed";
+			}}>
+			<div ref={panelRef} role="dialog">{children}</div>
+		</MenuShell>
+	);
+}
+
 /** A failed file's status chip: a button opening a popover with the error and Retry (plan 013 part 2). */
 function FailedChip({ file, binding, onRetry }: {
 	file: CourseFile;
@@ -42,10 +86,8 @@ function FailedChip({ file, binding, onRetry }: {
 }) {
 	const [open, setOpen] = useState(false);
 	const [failed, setFailed] = useState(false);
-	const rootRef = useRef<HTMLSpanElement>(null);
-	const panelRef = useRef<HTMLDivElement>(null);
+	const chipRef = useRef<HTMLButtonElement>(null);
 	const close = useCallback(() => setOpen(false), []);
-	usePopoverDismiss(rootRef, open, close, { layerRootRef: panelRef });
 
 	const retry = async () => {
 		const ok = await onRetry(file);
@@ -54,15 +96,14 @@ function FailedChip({ file, binding, onRetry }: {
 	};
 
 	return (
-		<span ref={rootRef} className="relative shrink-0">
-			<button type="button" aria-haspopup="dialog" aria-expanded={open} title={file.error}
+		<span className="shrink-0">
+			<button ref={chipRef} type="button" aria-haspopup="dialog" aria-expanded={open} title={file.error}
 				onClick={() => { if (!open) setFailed(false); setOpen(!open); }}
 				className="rounded bg-muted px-1 text-muted-foreground hover:underline">
 				{STATUS_LABEL[file.status]}
 			</button>
 			{open && (
-				<div ref={panelRef} role="dialog"
-					className="absolute left-0 top-full z-50 mt-1 w-56 rounded-md border bg-card p-2 text-xs shadow-md">
+				<ChipPopover anchorRef={chipRef} testid="course-file-failed-popover" close={close}>
 					<p className="break-words">{file.error ?? "Reading failed."}</p>
 					{failed && <p className="mt-1 text-destructive">{RETRY_FAILED_TEXT}</p>}
 					<button type="button" onClick={() => void retry()} disabled={!binding}
@@ -70,7 +111,7 @@ function FailedChip({ file, binding, onRetry }: {
 						className="mt-2 rounded-sm px-2 py-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50">
 						Retry
 					</button>
-				</div>
+				</ChipPopover>
 			)}
 		</span>
 	);
@@ -83,10 +124,8 @@ function ChangedChip({ file, onUpdate }: {
 }) {
 	const [open, setOpen] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const rootRef = useRef<HTMLSpanElement>(null);
-	const panelRef = useRef<HTMLDivElement>(null);
+	const chipRef = useRef<HTMLButtonElement>(null);
 	const close = useCallback(() => setOpen(false), []);
-	usePopoverDismiss(rootRef, open, close, { layerRootRef: panelRef });
 
 	const update = async () => {
 		const failure = await onUpdate(file);
@@ -95,22 +134,21 @@ function ChangedChip({ file, onUpdate }: {
 	};
 
 	return (
-		<span ref={rootRef} className="relative shrink-0">
-			<button type="button" aria-haspopup="dialog" aria-expanded={open}
+		<span className="shrink-0">
+			<button ref={chipRef} type="button" aria-haspopup="dialog" aria-expanded={open}
 				onClick={() => { if (!open) setError(null); setOpen(!open); }}
 				className="rounded bg-muted px-1 text-muted-foreground hover:underline">
 				changed
 			</button>
 			{open && (
-				<div ref={panelRef} role="dialog"
-					className="absolute left-0 top-full z-50 mt-1 w-56 rounded-md border bg-card p-2 text-xs shadow-md">
+				<ChipPopover anchorRef={chipRef} testid="course-file-changed-popover" close={close}>
 					<p className="break-words">This file changed on disk since it was read.</p>
 					{error && <p className="mt-1 text-destructive">{error}</p>}
 					<button type="button" onClick={() => void update()}
 						className="mt-2 rounded-sm px-2 py-1 text-muted-foreground transition-colors hover:text-foreground">
 						Update
 					</button>
-				</div>
+				</ChipPopover>
 			)}
 		</span>
 	);
