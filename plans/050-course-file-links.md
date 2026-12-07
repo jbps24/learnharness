@@ -1,6 +1,6 @@
 # 050 — File names in the chat open the file
 
-Status: **approved** 2026-12-07 (part 1 full). **Done** 2026-12-07, green.
+Status: **approved** 2026-12-07 (part 1 full). **Done** 2026-12-07, green; installed as LearnHarness Local 2026-12-07 19:55.
 
 ## Context
 
@@ -52,4 +52,4 @@ In the installed app, Regelungssysteme chat: `RS_2526.pdf` shows without "[block
 | Part | Status |
 |---|---|
 | 1 Course file links in chat text | green 2026-12-07 |
-| Build and install | not started |
+| Build and install | installed 2026-12-07 19:55 |

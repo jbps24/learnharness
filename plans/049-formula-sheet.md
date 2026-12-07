@@ -1,6 +1,6 @@
 # 049 — Formula sheet: exam recipes collected into a Markdown file
 
-Status: **parts approved** 2026-12-07 (parts 1–3 full, part 4 light); **done** 2026-12-07, all four parts green; build and install held until 051 is done.
+Status: **parts approved** 2026-12-07 (parts 1–3 full, part 4 light); **done** 2026-12-07, all four parts green; installed as LearnHarness Local 2026-12-07 19:55.
 
 ## Starting a session on this plan
 
@@ -369,4 +369,4 @@ Form: light
 | 2 Find and collect | green 2026-12-07 |
 | 3 Store, queue, route, trigger | green 2026-12-07 |
 | 4 Dialog, menu, docs | green 2026-12-07 |
-| Build and install | held until 051 is done (one install for 049–051) |
+| Build and install | installed 2026-12-07 19:55 |
