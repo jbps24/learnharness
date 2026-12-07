@@ -101,6 +101,7 @@ function createMemoryChatStore(initial: ChatRecord): ChatStore {
 		updateSideChats: () => null,
 		getCourseMaterial: () => null,
 		setCourseMaterial: () => {},
+		setFormulaSheet: () => {},
 		setTeachingStyle: () => {},
 		setArchived: () => { throw new Error("unused"); },
 	};

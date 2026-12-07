@@ -176,13 +176,14 @@ export interface ChatRecord {
     settings?: ChatSettings;
     sideChats?: SideChatThread[];
     courseMaterial?: CourseMaterial;
+    formulaSheet?: FormulaSheet;
     retiredReplies?: RetiredReply[];
     archivedAt?: string;
     version?: number;
 }
 ```
 
-**Related types:** [ChatKind](contracts-chat.md#chatkind), [ChatSettings](contracts-chat.md#chatsettings), [CourseMaterial](contracts-course.md#coursematerial), [ExtractionRunUsage](contracts-chat.md#extractionrunusage), [ImageSnapshot](contracts-chat.md#imagesnapshot), [LhMessage](native-messages.md#lhmessage), [PlanTree](contracts-plan.md#plantree), [RetiredReply](contracts-chat.md#retiredreply), [SideChatThread](contracts-chat.md#sidechatthread), [TurnUsage](contracts-chat.md#turnusage).
+**Related types:** [ChatKind](contracts-chat.md#chatkind), [ChatSettings](contracts-chat.md#chatsettings), [CourseMaterial](contracts-course.md#coursematerial), [ExtractionRunUsage](contracts-chat.md#extractionrunusage), [FormulaSheet](contracts-formula-sheet.md#formulasheet), [ImageSnapshot](contracts-chat.md#imagesnapshot), [LhMessage](native-messages.md#lhmessage), [PlanTree](contracts-plan.md#plantree), [RetiredReply](contracts-chat.md#retiredreply), [SideChatThread](contracts-chat.md#sidechatthread), [TurnUsage](contracts-chat.md#turnusage).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -200,6 +201,7 @@ export interface ChatRecord {
 - [settings](#chatrecord-settings)
 - [sideChats](#chatrecord-sidechats)
 - [courseMaterial](#chatrecord-coursematerial)
+- [formulaSheet](#chatrecord-formulasheet)
 - [retiredReplies](#chatrecord-retiredreplies)
 - [archivedAt](#chatrecord-archivedat)
 - [version](#chatrecord-version)
@@ -312,6 +314,14 @@ Course files, extracted node methods and unresolved route conflicts.
 courseMaterial?: CourseMaterial;
 ```
 
+### ChatRecord formulaSheet
+
+Collected exam formula sheet settings and entries.
+
+```ts
+formulaSheet?: FormulaSheet;
+```
+
 ### ChatRecord retiredReplies
 
 Replies replaced by Retry, kept for diagnosis, never shown and never sent to a model.
@@ -419,6 +429,11 @@ export interface ChatSummary {
     pendingProblem: boolean;
     settings?: ChatSettings;
     archivedAt?: string;
+    formulaSheet?: {
+        enabled: boolean;
+        fileName: string;
+        error?: "missing" | "failed";
+    };
 }
 ```
 
@@ -437,6 +452,10 @@ export interface ChatSummary {
 - [pendingProblem](#chatsummary-pendingproblem)
 - [settings](#chatsummary-settings)
 - [archivedAt](#chatsummary-archivedat)
+- [formulaSheet](#chatsummary-formulasheet)
+- [formulaSheet.enabled](#chatsummary-formulasheetenabled)
+- [formulaSheet.fileName](#chatsummary-formulasheetfilename)
+- [formulaSheet.error](#chatsummary-formulasheeterror)
 
 ### ChatSummary id
 
@@ -515,6 +534,36 @@ Set by the sidebar's Archive action; absent = not archived.
 
 ```ts
 archivedAt?: string;
+```
+
+### ChatSummary formulaSheet
+
+Formula sheet summary for sidebar/list display.
+
+```ts
+formulaSheet?: {
+    enabled: boolean;
+    fileName: string;
+    error?: "missing" | "failed";
+};
+```
+
+### ChatSummary formulaSheet.enabled
+
+```ts
+enabled: boolean;
+```
+
+### ChatSummary formulaSheet.fileName
+
+```ts
+fileName: string;
+```
+
+### ChatSummary formulaSheet.error
+
+```ts
+error?: "missing" | "failed";
 ```
 
 ## ExtractionRunUsage

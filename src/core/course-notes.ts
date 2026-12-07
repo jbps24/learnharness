@@ -19,7 +19,7 @@ function fileName(path: string): string {
 }
 
 /** FNV-1a over the note text: stable, so an unchanged note is never due twice. */
-function digestOf(text: string): string {
+export function digestOf(text: string): string {
 	let hash = 0x811c9dc5;
 	for (let i = 0; i < text.length; i++) {
 		hash ^= text.charCodeAt(i);

@@ -11,6 +11,7 @@ import type { Phase3 } from "../phases.ts";
 import type { PlanNodeStatus, PlanTree, PlanUnit } from "./plan.ts";
 import type { EmissionStats } from "./graph.ts";
 import type { CourseMaterial } from "./course.ts";
+import type { FormulaSheet } from "./formula-sheet.ts";
 
 // ─── Chat records (the session store's on-disk format) ───────────────────────
 
@@ -52,6 +53,8 @@ export interface ChatRecord {
 	sideChats?: SideChatThread[];
 	/** Course files, extracted node methods and unresolved route conflicts. */
 	courseMaterial?: CourseMaterial;
+	/** Collected exam formula sheet settings and entries. */
+	formulaSheet?: FormulaSheet;
 	/** Replies replaced by Retry, kept for diagnosis, never shown and never sent to a model. */
 	retiredReplies?: RetiredReply[];
 	/** Set by the sidebar's Archive action; absent = not archived; not conversation activity. */
@@ -328,6 +331,8 @@ export interface ChatSummary {
 	settings?: ChatSettings;
 	/** Set by the sidebar's Archive action; absent = not archived. */
 	archivedAt?: string;
+	/** Formula sheet summary for sidebar/list display. */
+	formulaSheet?: { enabled: boolean; fileName: string; error?: "missing" | "failed" };
 }
 
 /** Session-list row combining a saved summary with live server state.

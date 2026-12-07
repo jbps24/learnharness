@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld("lh", {
 	// uploads, copies, or DOM File IPC to main; sandbox/isolation stay on.
 	getPathForFile: (file) => webUtils.getPathForFile(file),
 	chooseAttachmentFolder: () => ipcRenderer.invoke("lh:attachment:pick", "folder"),
+	chooseFormulaFile: (mode) => ipcRenderer.invoke("lh:formula-file:pick", mode === "new" ? "new" : "existing"),
 	// Main opens the path only when the chat's course material lists it.
 	openCourseFile: (chatId, path) => ipcRenderer.invoke("lh:open-course-file", chatId, path),
 	openPluginsFolder: () => ipcRenderer.invoke("lh:plugins:open-folder"),

@@ -465,6 +465,16 @@ export function abortJob(jobId: string): AbortOutcome {
 		return { ok: true };
 	}
 
+	if (job.toolCallId?.startsWith("formula-sheet:")) {
+		stores.jobStore.updateJob(jobId, {
+			status: "error",
+			error: "Formula collection was interrupted.",
+			activity: "aborted",
+		});
+		fireJobAbort(jobId);
+		return { ok: true };
+	}
+
 	stores.jobStore.updateJob(jobId, {
 		status: "error", error: "Aborted by learner", activity: "aborted",
 		delivery: { kind: "abort", status: "pending" },
@@ -800,6 +810,16 @@ export function recoverStaleJobs(): void {
 							stores.chatStore.setCourseMaterial(job.chatId, { ...material, files });
 							emit("course-material-changed", { chatId: job.chatId });
 						}
+					}
+					continue;
+				}
+				if (job.toolCallId?.startsWith("formula-sheet:")) {
+					if (job.status === "running") {
+						stores.jobStore.updateJob(job.id, {
+							status: "error",
+							error: "Formula collection was interrupted.",
+							activity: "failed",
+						});
 					}
 					continue;
 				}

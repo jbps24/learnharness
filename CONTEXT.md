@@ -153,3 +153,11 @@ _Avoid_: Loaded part, window, tail
 **Earlier history**:
 The part of a session's history before the drawn history: held, but not drawn until the learner reaches for it.
 _Avoid_: Unloaded messages, older page
+
+**Formula sheet**:
+The learner's Markdown file outside the app that collects the recipes their answered exam tasks needed, sorted by unit and node. The learner's own changes in it always win.
+_Avoid_: Cheat sheet, export
+
+**Recipe**:
+One entry of the formula sheet: the formulas, general steps and one short solved example for one kind of exam task, following the course method.
+_Avoid_: Cookbook, worked example

@@ -1,6 +1,6 @@
 # 049 — Formula sheet: exam recipes collected into a Markdown file
 
-Status: **parts approved** 2026-12-07 (parts 1–3 full, part 4 light); not built yet.
+Status: **parts approved** 2026-12-07 (parts 1–3 full, part 4 light); **done** 2026-12-07, all four parts green; build and install held until 051 is done.
 
 ## Starting a session on this plan
 
@@ -365,8 +365,8 @@ Form: light
 
 | Part | Status |
 |---|---|
-| 1 The file | not started |
-| 2 Find and collect | not started |
-| 3 Store, queue, route, trigger | not started |
-| 4 Dialog, menu, docs | not started |
-| Build and install | not started |
+| 1 The file | green 2026-12-07 |
+| 2 Find and collect | green 2026-12-07 |
+| 3 Store, queue, route, trigger | green 2026-12-07 |
+| 4 Dialog, menu, docs | green 2026-12-07 |
+| Build and install | held until 051 is done (one install for 049–051) |
