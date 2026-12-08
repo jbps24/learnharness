@@ -1,6 +1,6 @@
 # 053 — CI restarts a job that never got a machine
 
-Status: **done** 2026-12-08, green (full, one fix round). On the branch; goes to `main` with the next change, not on its own.
+Status: **done** 2026-12-08, green (full, one fix round). Merged to `main` through PR #15 (2b2a6b04).
 
 ## Starting a session on this plan
 
