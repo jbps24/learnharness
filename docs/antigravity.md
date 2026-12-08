@@ -38,6 +38,10 @@ included quota is exhausted. It excludes Gemini API-key and ADC environment
 variables from child processes. Keep the CLI signed in to your personal Google
 account; do not configure it for Google Cloud/enterprise billing.
 
+An answer's token count is that of its last internal model call (each call reads
+the whole context again), so the statistics show less than the quota used when an
+answer takes several calls.
+
 Check remaining allowance with `agy -p /usage --output-format json`. Google's
 [CLI credits guide](https://antigravity.google/docs/cli/credits) describes the quota
 and credit settings. Every model operation uses quota, including research,
@@ -58,6 +62,8 @@ transcript lines such as `[tool call …]`. A retry whose full replay is over
 192 KB leaves out the oldest messages (after the leading context, an assistant
 message's tool calls together with their results) until it fits, and writes no
 link; if it cannot fit even then, the turn ends with the too-large error.
+A side question over the 192 KB cap leaves out the oldest lesson text instead
+of being refused; the attached segment and open questions stay.
 
 Responses appear when the structured result completes; token-by-token prose
 streaming is not supported in this adapter. Supplied images are written to private

@@ -49,7 +49,7 @@ const structuredOutput = isSummary
 	: (next.structuredOutput ?? { text: "Here is the next step.", toolCalls: [] });
 
 process.stdout.write(JSON.stringify({ event: "init", conversation_id: outConvId }) + "\\n");
-process.stdout.write(JSON.stringify({ event: "step_update", usage: { input_tokens: inputTokens, output_tokens: outputTokens, cache_read_tokens: 0 } }) + "\\n");
+process.stdout.write(JSON.stringify({ event: "step_update", step_update: { usage: { input_tokens: inputTokens, output_tokens: outputTokens, cache_read_tokens: 0 } } }) + "\\n");
 process.stdout.write(JSON.stringify({ event: "result", result: { status: "SUCCESS", structured_output: structuredOutput } }) + "\\n");
 `;
 

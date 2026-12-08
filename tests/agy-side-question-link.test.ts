@@ -32,7 +32,7 @@ function fakeAgyRun(conversationId: string, text: string): { run: RunAntigravity
 		calls.push({ args, cwd: options.cwd });
 		const lines = [
 			JSON.stringify({ event: "init", conversation_id: conversationId }),
-			JSON.stringify({ event: "step_update", usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0 } }),
+			JSON.stringify({ event: "step_update", step_update: { usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0 } } }),
 			JSON.stringify({ event: "result", result: { status: "SUCCESS", structured_output: { text, toolCalls: [] } } }),
 		].join("\n") + "\n";
 		return spawn(process.execPath, ["-e", `process.stdin.resume(); process.stdin.on('end', () => { process.stdout.write(${JSON.stringify(lines)}); process.exitCode=0; });`], { stdio: "pipe" });

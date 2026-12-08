@@ -7,7 +7,7 @@ import type { ChatRecord, SideChatMessage, SideChatThread } from "../core/contra
 import type { ChatStore } from "../core/ports.ts";
 import { failedOutputCallIds, newMessageId, userFacingTextOf } from "../core/native-messages.ts";
 import {
-	newSideQuestion, newSideThread, sideSegmentId, sideChatLessonDocument,
+	newSideQuestion, newSideThread, sideSegmentId, sideChatLessonDocument, sideChatLessonDocumentFitting,
 	sideChatModelTurns, sideThreadAwaitsAnswer, type SideAskInput,
 } from "../core/side-chat.ts";
 import { collectCitations } from "../core/citations.ts";
@@ -174,10 +174,18 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 			thread = { ...target, open: true, messages: [...target.messages, question] };
 			modelThread = thread;
 		}
-		const lesson = sideChatLessonDocument(record.messages);
-		const turns = sideChatModelTurns(modelThread, lesson);
-		if (input.working?.trim()) turns[turns.length - 1]!.text += `\n\nLearner's current working (not submitted):\n${input.working.trim()}`;
 		const instructions = deps.instructions();
+		const turnsFor = (lessonText: string) => {
+			const built = sideChatModelTurns(modelThread, lessonText);
+			if (input.working?.trim()) built[built.length - 1]!.text += `\n\nLearner's current working (not submitted):\n${input.working.trim()}`;
+			return built;
+		};
+		// agy cuts requests past its byte cap: leave out the oldest lesson text first.
+		const lesson = engine.model.provider === ANTIGRAVITY_PROVIDER
+			? sideChatLessonDocumentFitting(record.messages, target.anchor.messageId,
+				(text) => antigravityRequestBytes(sideAnswerMessages(turnsFor(text), engine.model), instructions) <= AGY_MAX_INPUT_BYTES)
+			: sideChatLessonDocument(record.messages);
+		const turns = turnsFor(lesson);
 		const estimatedTokens = Math.ceil((instructions.length + turns.reduce((sum, turn) => sum + turn.text.length, 0)) / 4);
 		if (engine.model.contextWindow > 0 && estimatedTokens > Math.max(1, engine.model.contextWindow - Math.min(COMPACTION_RESERVE_TOKENS, engine.model.maxTokens))) {
 			return Response.json({ error: "This side conversation and lesson exceed the selected model's context window. Select a model with a larger context window." }, { status: 400 });

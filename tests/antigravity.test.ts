@@ -25,7 +25,7 @@ function fakeRun(output: { usage?: unknown }, code = 0) {
 		assert.equal(statSync(options.cwd + "/request.txt").mode & 0o777, 0o600);
 		calls.push({ args, cwd: options.cwd, prompt: readFileSync(options.cwd + "/request.txt", "utf8"), settings: JSON.parse(args[args.indexOf("--settings") + 1]!) });
 		const lines = [
-			...(output.usage ? [JSON.stringify({ event: "step_update", usage: output.usage })] : []),
+			...(output.usage ? [JSON.stringify({ event: "step_update", step_update: { usage: output.usage } })] : []),
 			JSON.stringify({ event: "result", result: output }),
 		].join("\n") + "\n";
 		return spawn(process.execPath, ["-e", `process.stdin.resume(); process.stdin.on('end', () => { process.stdout.write(${JSON.stringify(lines)}); process.exitCode=${code}; });`], { stdio: "pipe" });
@@ -45,9 +45,9 @@ test("Antigravity emits admitted harness tools and keeps subscription auth/overa
 	const result = await stream.result();
 	assert.equal(result.stopReason, "toolUse");
 	assert.deepEqual(result.content.map((b) => b.type), ["text", "toolCall"]);
-	assert.equal(result.usage.input, 70);
+	assert.equal(result.usage.input, 100);
 	assert.equal(result.usage.cacheRead, 30);
-	assert.equal(result.usage.totalTokens, 120);
+	assert.equal(result.usage.totalTokens, 150);
 	assert.equal(events.at(-1)?.type, "done");
 	assert.equal(calls[0]!.settings.useG1Credits, false);
 	assert.ok(calls[0]!.prompt.includes("Teach carefully"));

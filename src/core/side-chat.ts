@@ -456,7 +456,53 @@ function problemMarkdown(args: { statement?: unknown } | undefined, open: boolea
  * tool traffic and scaffolding markers do not.
  */
 export function sideChatLessonDocument(messages: readonly LhMessage[]): string {
-	const blocks: string[] = [];
+	const { note, blocks } = sideChatLessonBlocks(messages, new Set());
+	return citationsToReadableText([...(note ? [note] : []), ...blocks.map((block) => block.text)].join("\n\n"));
+}
+
+/** The note that replaces any history note when older lesson text is left out. */
+const OMITTED_FOR_SIZE_NOTE = "### Earlier session history\n\nOlder lesson text is omitted because this request has a size limit.";
+
+/**
+ * The lesson document for a size-capped request: blocks are left out whole,
+ * oldest first and only as many as needed, until `fits(document)` holds.
+ * Never left out: open questions/problems and the segment of
+ * `anchorMessageId` with the answered question or submission closing it.
+ * A request that already fits gets the unchanged document.
+ */
+export function sideChatLessonDocumentFitting(messages: readonly LhMessage[], anchorMessageId: string, fits: (document: string) => boolean): string {
+	const segments = scanSideSegments(messages);
+	const pinnedIds = new Set<string>();
+	let last = -1;
+	for (const [index, message] of messages.entries()) {
+		if (segments.byMessage.get(message.id) === anchorMessageId) { pinnedIds.add(message.id); last = index; }
+	}
+	const closing = last >= 0 ? messages[last + 1] : undefined;
+	if (closing && closing.role !== "user" && segments.byMessage.get(closing.id) === null) pinnedIds.add(closing.id);
+	const { note, blocks } = sideChatLessonBlocks(messages, pinnedIds);
+	const render = (omit: number) => {
+		let skipped = 0;
+		const kept = blocks.filter((block) => block.pinned || skipped++ >= omit);
+		return citationsToReadableText([...(omit > 0 ? [OMITTED_FOR_SIZE_NOTE] : note ? [note] : []), ...kept.map((block) => block.text)].join("\n\n"));
+	};
+	const full = render(0);
+	if (fits(full)) return full;
+	const removable = blocks.filter((block) => !block.pinned).length;
+	if (removable === 0) return full;
+	if (!fits(render(removable))) return render(removable);
+	let low = 1, high = removable;
+	while (low < high) {
+		const mid = Math.floor((low + high) / 2);
+		if (fits(render(mid))) high = mid; else low = mid + 1;
+	}
+	return render(low);
+}
+
+function sideChatLessonBlocks(messages: readonly LhMessage[], pinnedIds: ReadonlySet<string>): { note: string | null; blocks: { text: string; pinned: boolean }[] } {
+	const blocks: { text: string; pinned: boolean }[] = [];
+	let note: string | null = null;
+	let current: LhMessage | null = null;
+	const push = (text: string, always = false) => { blocks.push({ text, pinned: always || (current !== null && pinnedIds.has(current.id)) }); };
 	let start = 0;
 	const marker = activeCompactionOf(messages);
 	const record = newestLessonRecord(messages);
@@ -467,7 +513,7 @@ export function sideChatLessonDocument(messages: readonly LhMessage[]): string {
 	if (kept >= 0) {
 		start = kept;
 		// A model-private summary or record may contain the open assessment's key.
-		blocks.push("### Earlier session history\n\nEarlier history is omitted after compaction; its private summary is not supplied to the helper.");
+		note = "### Earlier session history\n\nEarlier history is omitted after compaction; its private summary is not supplied to the helper.";
 	}
 	const calls = new Map<string, { name: string; args: Record<string, unknown> | undefined }>();
 	const answeredInputs = new Map<ToolResultMessage, Record<string, unknown>>();
@@ -503,36 +549,37 @@ export function sideChatLessonDocument(messages: readonly LhMessage[]): string {
 	for (const question of pluginQuestions) {
 		if (!question.result && messages.slice(0, start).some(message => message.id === question.occurrence.messageId)) {
 			const md = sidePluginQuestionMarkdown(question);
-			if (md) blocks.push(md);
+			if (md) push(md, true);
 		}
 	}
 	for (const m of messages.slice(0, start)) {
 		if (m.role === "assistant") for (const block of m.content) {
 			if (block.type === "toolCall" && openQuestions.has(block.id)) {
 				const open = openQuestionMarkdown(block.name, block.arguments, block.id);
-				if (open) blocks.push(open);
+				if (open) push(open, true);
 			}
 		}
 		if (m.role === "toolResult" && m.toolCallId === activeProblem && !m.isError) {
 			const problem = problemMarkdown(pluginProblems.get(m)?.input ?? calls.get(m.toolCallId)?.args, true);
-			if (problem) blocks.push(problem);
+			if (problem) push(problem, true);
 		}
 	}
 
 	for (const [offset, m] of messages.slice(start).entries()) {
+		current = m;
 		if (m.role === "user") {
-			for (const text of userFacingTextOf(m.content)) blocks.push(`### Learner\n\n${text.trim()}`);
+			for (const text of userFacingTextOf(m.content)) push(`### Learner\n\n${text.trim()}`);
 		} else if (m.role === "assistant") {
 			const assistant = m as AssistantMessage;
-			for (const text of userFacingTextOf(assistant.content, failedOutputs)) blocks.push(`### Teacher\n\n${text.trim()}`);
+			for (const text of userFacingTextOf(assistant.content, failedOutputs)) push(`### Teacher\n\n${text.trim()}`);
 			for (const question of pluginQuestions.filter(question => question.occurrence.messageId === m.id && !question.result)) {
 				const md = sidePluginQuestionMarkdown(question);
-				if (md) blocks.push(md);
+				if (md) push(md, true);
 			}
 			for (const block of assistant.content) {
 				if (block.type === "toolCall" && openQuestions.has(block.id)) {
 					const open = openQuestionMarkdown(block.name, block.arguments, block.id);
-					if (open) blocks.push(open);
+					if (open) push(open, true);
 				}
 			}
 		} else if (m.role === "toolResult") {
@@ -542,33 +589,33 @@ export function sideChatLessonDocument(messages: readonly LhMessage[]): string {
 			const pluginProblem = pluginProblems.get(m);
 			if (pluginQuestion) {
 				const md = sidePluginQuestionMarkdown(pluginQuestion);
-				if (md) blocks.push(md);
+				if (md) push(md);
 			} else if (pluginProblem) {
 				const md = problemMarkdown(pluginProblem.input, result.toolCallId === activeProblem);
-				if (md) blocks.push(md);
+				if (md) push(md, result.toolCallId === activeProblem);
 			} else if ((QUESTION_TOOLS as readonly string[]).includes(result.toolName)) {
 				const md = answeredQuestionMarkdown(result, answeredInputs.get(result));
-				if (md) blocks.push(md);
+				if (md) push(md);
 			} else if (result.toolName === PRACTICE_PROBLEM_TOOL) {
 				const md = problemMarkdown(calls.get(result.toolCallId)?.args, result.toolCallId === activeProblem);
-				if (md) blocks.push(md);
+				if (md) push(md, result.toolCallId === activeProblem);
 			} else if (result.toolName === PRACTICE_CONCLUDE_TOOL) {
 				// Concluded: the shared engine reveals the committed solution.
 				const md = messageMarkdown(m, m.id, false, { messages, calls, failedOutputCalls: failedOutputs });
-				if (md) blocks.push(md);
+				if (md) push(md);
 			}
 		} else if (m.role === "custom") {
 			const marker = m as LhMarkerMessage;
 			if (marker.customType === "plugin-problem-submission") {
 				const submission = sidePluginSubmission(messages, start + offset);
-				if (submission?.thinking.trim()) blocks.push(`### Learner (notes on the problem)\n\n${submission.thinking.trim()}`);
+				if (submission?.thinking.trim()) push(`### Learner (notes on the problem)\n\n${submission.thinking.trim()}`);
 			} else if (marker.customType === "practice-thinking") {
 				const text = (marker.details as { text?: unknown } | null)?.text;
-				if (typeof text === "string" && text.trim()) blocks.push(`### Learner (notes on the problem)\n\n${text.trim()}`);
+				if (typeof text === "string" && text.trim()) push(`### Learner (notes on the problem)\n\n${text.trim()}`);
 			}
 		}
 	}
-	return citationsToReadableText(blocks.join("\n\n"));
+	return { note, blocks };
 }
 
 // ─── the model turns ─────────────────────────────────────────────────────────
