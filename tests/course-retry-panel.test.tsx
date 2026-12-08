@@ -8,6 +8,7 @@ import { InteractionLayersProvider } from "../components/interaction-layers.tsx"
 import { ServerEventsProvider, type NotifySource } from "../components/server-events.tsx";
 import { SessionCourseFiles } from "../components/session-course-files.tsx";
 import type { CourseMaterial } from "../src/core/contracts/course.ts";
+import { kbdEventForAction } from "../src/core/keyboard.ts";
 
 interface CourseResponse {
 	material: CourseMaterial | null;
@@ -135,6 +136,7 @@ async function mountHarness(fetchImpl: (input: string | URL | Request, init?: Re
 			ShadowRoot: win.ShadowRoot,
 		Node: win.Node,
 		HTMLInputElement: win.HTMLInputElement,
+		HTMLTextAreaElement: win.HTMLTextAreaElement ?? win.HTMLElement,
 		Event: win.Event,
 		MouseEvent: win.MouseEvent,
 		KeyboardEvent: win.KeyboardEvent,
@@ -284,6 +286,72 @@ describe("CourseRetryPanel", () => {
 		});
 		await flush();
 		assert.equal(h.doc.body.textContent?.includes("PDF is encrypted"), false, "Click outside closes the popover");
+	});
+
+	// The sidebar frame and its session list clip their children, so the popover must not be one of them.
+	it("failed-chip popover is drawn outside the sidebar, survives a press inside, and Esc returns focus to the chip", async () => {
+		const data: CourseResponse = {
+			material: {
+				files: [
+					{ path: "/course/broken.pdf", addedAt: "2026-11-22T10:00:00.000Z", via: "learner", binding: true, status: "failed", error: "PDF is encrypted" },
+				],
+				methods: [],
+				conflicts: [],
+			},
+			nodes: [],
+		};
+		const h = await mountHarness(async () => jsonResponse(data));
+		await act(async () => {
+			findButtonByText(h.doc, "Files (1)").click();
+		});
+		const chip = findButtonByText(h.doc, "failed");
+		await act(async () => {
+			chip.click();
+		});
+		await flush();
+
+		const popover = h.doc.querySelector('[role="dialog"]');
+		assert.ok(popover, "Expected popover dialog to open");
+		assert.equal(h.doc.getElementById("root")!.contains(popover), false, "Popover is not inside the clipped sidebar tree");
+
+		// A press fires pointerdown before click: it must not close the popover under the button.
+		await act(async () => {
+			findButtonByText(h.doc, "Retry").dispatchEvent(new h.win.PointerEvent("pointerdown", { bubbles: true }));
+		});
+		await flush();
+		assert.ok(h.doc.querySelector('[role="dialog"]'), "A press on Retry keeps the popover open");
+
+		// A press on the chip is left to the chip's own toggle.
+		await act(async () => {
+			chip.dispatchEvent(new h.win.PointerEvent("pointerdown", { bubbles: true }));
+		});
+		assert.ok(h.doc.querySelector('[role="dialog"]'), "A press on the chip leaves closing to its click");
+		await act(async () => {
+			chip.click();
+		});
+		assert.ok(!h.doc.querySelector('[role="dialog"]'), "Clicking the chip closes the popover");
+
+		await act(async () => {
+			chip.click();
+		});
+		await flush();
+		assert.ok(h.doc.activeElement !== chip, "Focus moves into the popover");
+		await act(async () => {
+			(h.doc.activeElement ?? h.doc.body).dispatchEvent(new h.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		});
+		await flush();
+		assert.ok(!h.doc.querySelector('[role="dialog"]'), "Escape closes the popover");
+		assert.ok(h.doc.activeElement === chip, "Escape returns focus to the chip");
+
+		// Drawn outside the sidebar, it no longer hides with it: the sidebar shortcut closes it.
+		await act(async () => {
+			chip.click();
+		});
+		assert.ok(h.doc.querySelector('[role="dialog"]'), "Popover reopens");
+		await act(async () => {
+			h.win.dispatchEvent(new h.win.CustomEvent(kbdEventForAction("toggle-sidebar")));
+		});
+		assert.ok(!h.doc.querySelector('[role="dialog"]'), "Toggling the sidebar closes the popover");
 	});
 
 	// plan 013 part 2: Popover shows "Reading failed." when file.error is absent

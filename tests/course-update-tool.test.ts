@@ -74,6 +74,7 @@ function makeHarness(courseMaterial: CourseMaterial | undefined, messages: LhMes
 			storedMaterial = material;
 			saveCount++;
 		},
+		setFormulaSheet: () => {},
 		setTeachingStyle: () => {},
 		setArchived: () => { throw new Error("unused"); },
 	};

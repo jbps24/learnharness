@@ -38,6 +38,7 @@ import {
 import { mdComponents } from "@/components/md-blocks";
 import { repairMathForDisplay, transformMathDelimiters } from "@/src/core";
 import { rehypeGluePunctuation } from "@/components/md-nobreak";
+import { rehypeFileLinkElements, rehypeMarkFileLinks } from "@/components/md-file-links";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: LhViewMessage["role"];
@@ -376,12 +377,19 @@ export const streamdownRemend = { htmlTags: false };
 // after sanitize/harden (its class survives) and before rehype-katex, which
 // Streamdown appends after the list.
 const [hardenPlugin, hardenOptions] = defaultRehypePlugins.harden as [unknown, Record<string, unknown>];
+//
+// Course file links (plan 050): a `file:` link is marked right after raw (so
+// sanitize never sees a file: href), and turned into an `lh-file-link` element
+// last. Whether it opens anything is decided at render time.
 export const streamdownRehypePlugins = [
+  defaultRehypePlugins.raw,
+  rehypeMarkFileLinks,
   ...Object.values({
-    ...defaultRehypePlugins,
+    sanitize: defaultRehypePlugins.sanitize,
     harden: [hardenPlugin, { ...hardenOptions, allowedImagePrefixes: [] }],
   }),
   rehypeGluePunctuation,
+  rehypeFileLinkElements,
 ] as NonNullable<StreamdownProps["rehypePlugins"]>;
 
 export const MessageResponse = memo(

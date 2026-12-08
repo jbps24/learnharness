@@ -335,6 +335,7 @@ export const ROLE_SLOT: Readonly<Record<ModelRole, ModelSlotName>> = {
 	visualMaker: "vision",
 	pdfReader: "vision",
 	sideQuestion: "strong", // the conversation chain, like prober/teacher (resolveSideQuestionSpec)
+	formulaCollector: "strong",
 };
 
 /** General settings — app-level behavior. Version DISPLAY and plans login

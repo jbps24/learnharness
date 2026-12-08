@@ -30,6 +30,7 @@ import type { ChatListItem } from "@/src/core";
 import { kbdEventForAction } from "@/src/core";
 import { notifySettingsSaved } from "@/components/settings-signal";
 import { PluginWidgets } from "@/components/plugins";
+import { FormulaMenuItem } from "@/components/formula-menu-item";
 import { PluginSidebarActions } from "@/components/plugin-chrome";
 import { HostContentRootContext, HostRouteLifetimeProvider } from "@/components/host-content-root";
 import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
@@ -82,6 +83,10 @@ declare global {
 			getPathForFile?: (file: File) => string;
 			/** Choose one original directory path, without reading its contents. */
 			chooseAttachmentFolder?: () => Promise<string | null>;
+			/** Choose a Markdown file for the session's formula sheet. */
+			chooseFormulaFile?: (mode: "new" | "existing") => Promise<string | null>;
+			/** Open the chat's exam notes file in the usual editor; main takes the path from the server. */
+			openFormulaFile?: (chatId: string) => Promise<void>;
 			/** Open only the app-owned community plugins directory. */
 			openPluginsFolder?: () => Promise<void>;
 			/** External Next desktop-dev uses the server's web connections. */
@@ -685,7 +690,7 @@ export function SessionsSidebar() {
 
 	/* ── Wave 6 chunk A: context menu + inline rename + deletion ──
 	   Right-click a session row → MenuShell: the management actions
-	   first (owner ruling 2026-12-04: Rename, Archive, Export, Delete), then — below a hairline — the extraction
+	   first (owner ruling 2026-12-04, Collect formulas added 2026-12-07: Rename, Archive, Collect formulas, Export, Delete), then — below a hairline — the extraction
 	   coverage block (owner-locked redesign 2026-09-24, order refined
 	   2026-09-24: Rename/Delete on top, the numbers + manual Extract
 	   affordance at the bottom). The anchor is the row that was
@@ -1210,7 +1215,7 @@ export function SessionsSidebar() {
 
 				{/* The context menu (wave 6 + the extraction-UX redesign): the
 				    coverage block above, then the management actions (owner
-				    ruling 2026-12-04: Rename, Archive, Export, Delete). MenuShell owns placement/focus/arrow
+				    ruling 2026-12-04, Collect formulas added 2026-12-07: Rename, Archive, Collect formulas, Export, Delete). MenuShell owns placement/focus/arrow
 				    cycling; the dismissal effect above owns the contract. */}
 				{ctxChatId !== null && (
 					<MenuShell onClose={() => { setCtxChatId(null); return "closed"; }}
@@ -1248,6 +1253,10 @@ export function SessionsSidebar() {
 						>
 							{chats?.find((c) => c.id === ctxChatId)?.archivedAt ? "Unarchive" : "Archive"}
 						</button>
+						{(() => {
+							const chat = chats?.find((c) => c.id === ctxChatId);
+							return chat ? <FormulaMenuItem chat={chat} onClose={() => setCtxChatId(null)} onRefresh={() => void refresh()} /> : null;
+						})()}
 						{/* Export as Markdown (owner, release polish 2026-10-06): the
 					    session-markdown engine's user-facing debut — same-origin
 						    anchor download; the route's Content-Disposition names the

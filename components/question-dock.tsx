@@ -11,6 +11,7 @@ import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { PathInput, pathInputClassName } from "@/components/path-input";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { ToolContentResponse } from "@/components/ai-elements/message";
+import { CourseFileLinksContext } from "@/components/course-file-link";
 import { QuestionPreview } from "@/components/question-preview";
 import { cn } from "@/lib/utils";
 import {
@@ -944,7 +945,7 @@ function QuestionDockForm({
 									</span>
 								)}
 							</span>
-							<span>
+							<CourseFileLinksContext.Provider value={null}><span>
 								<ToolContentResponse>{opt.label}</ToolContentResponse>
 								{kind !== "quiz" && opt.description && (
 									// Option subtext renders in Source Sans 3 (owner's mockup);
@@ -958,7 +959,7 @@ function QuestionDockForm({
 										{opt.description}
 									</ToolContentResponse>
 								)}
-							</span>
+							</span></CourseFileLinksContext.Provider>
 						</button>
 					);
 				})}

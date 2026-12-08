@@ -1,6 +1,6 @@
 # 040 — Archive finished lectures in the sidebar
 
-Status: **built** 2026-12-04, both parts green; not installed yet (app was running).
+Status: **done** 2026-12-04, both parts green; installed 2026-12-04 17:31.
 
 ## Starting a session on this plan
 
@@ -85,4 +85,4 @@ Form: full
 |---|---|
 | 1 Archive state in the store and API | green (full), build-review/20261204-162118-040-part-1; plugin-API reference docs updated for the new fields |
 | 2 Sidebar Archive section and menu item | green (full), build-review/20261204-164005-040-part-2; empty-state text hidden when only archived chats exist (implementer's call); ruling also de-flaked `tests/antigravity-resume.test.ts` |
-| Build and install | built dist/mac-arm64/LearnHarness.app; install waits for the app to quit |
+| Build and install | installed 2026-12-04 17:31 (the 17:17 build, before plan 041 started) |

@@ -75,9 +75,10 @@ describe("path-only preload bridge", () => {
 
 	it("keeps the explicit preload surface free of general Electron and filesystem APIs", () => {
 		const f = fixture(() => "");
+		// plan 049 part 4: preload bridge includes chooseFormulaFile
 		assert.deepEqual(Object.keys(f.bridge).sort(), [
-			"chatgpt", "checkForUpdates", "chooseAttachmentFolder", "dismissStartupMessage", "expandWindow", "getPathForFile", "getUpdateState", "getZoom",
-			"installUpdate", "onOpenSettings", "onUpdateStatus", "onZoom", "openCourseFile", "openPluginsFolder", "platform", "setAppearance", "subscriptions", "takeStartupMessage",
+			"chatgpt", "checkForUpdates", "chooseAttachmentFolder", "chooseFormulaFile", "dismissStartupMessage", "expandWindow", "getPathForFile", "getUpdateState", "getZoom",
+			"installUpdate", "onOpenSettings", "onUpdateStatus", "onZoom", "openCourseFile", "openFormulaFile", "openPluginsFolder", "platform", "setAppearance", "subscriptions", "takeStartupMessage",
 		]);
 		assert.equal(f.bridge.platform, "darwin");
 		for (const name of ["webUtils", "ipcRenderer", "electron", "fs", "require", "readFile", "writeFile", "uploadFile", "openPath"]) {
@@ -90,6 +91,21 @@ describe("path-only preload bridge", () => {
 		const f = fixture(() => "");
 		await f.bridge.chooseAttachmentFolder({ properties: ["openFile", "multiSelections"], defaultPath: "/private" });
 		assert.deepEqual(f.invoked, [["lh:attachment:pick", "folder"]]);
+		assert.deepEqual(f.supplied, []);
+	});
+
+	// plan 049 part 4: chooseFormulaFile invokes lh:formula-file:pick with "new" or "existing"
+	it("formula file picker invokes only whitelisted modes", async () => {
+		const f = fixture(() => "");
+		const chooseFormulaFile = f.bridge.chooseFormulaFile as (mode: string) => Promise<string | null>;
+		await chooseFormulaFile("new");
+		await chooseFormulaFile("existing");
+		await chooseFormulaFile("other");
+		assert.deepEqual(f.invoked, [
+			["lh:formula-file:pick", "new"],
+			["lh:formula-file:pick", "existing"],
+			["lh:formula-file:pick", "existing"],
+		]);
 		assert.deepEqual(f.supplied, []);
 	});
 

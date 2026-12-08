@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createContext, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useAutoDrawEarlier } from "@/components/use-auto-draw-earlier";
 import { usePathname } from "next/navigation";
 import { useChatSession } from "@/components/session";
@@ -83,9 +83,11 @@ import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
 import { useTurnStop } from "@/components/reading-position";
-import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, RotateCcwIcon, WaypointsIcon } from "lucide-react";
+import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, PanelRightIcon, RotateCcwIcon, WaypointsIcon } from "lucide-react";
+import { ExamNotesView, useFormulaSheetInfo } from "@/components/exam-notes-view";
 import type { PlanBlockData, OwedNarrationData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
+import { CourseFileLinksProvider } from "@/components/course-file-link";
 import { PluginQuestionDock } from "./plugin-question-dock";
 import { PluginQuestionPart } from "./plugin-question-part";
 import { pluginQuestionKeySuppressed, composingQuestionKey } from "./plugin-question-keys";
@@ -101,8 +103,9 @@ import { createCiteAction, type CitationEditTarget } from "@/components/citation
 import { CitationActionsContext, type CitationActions } from "@/components/citation-chip";
 import { CitationCommentPopover } from "@/components/citation-comment-popover";
 import { revealCitationSource } from "@/components/citation-source";
-import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadPopover } from "@/components/side-thread";
-import { useSideThread, type SideThreadOpenArgs } from "@/components/use-side-thread";
+import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadPopover, type SideThreadHandlers } from "@/components/side-thread";
+import { useSideThread, type SideThreadOpenArgs, type SideThreadState } from "@/components/use-side-thread";
+import type { SideChatThread } from "@/src/core";
 import { useRouter } from "next/navigation";
 import { PracticeDock } from "@/components/practice-dock";
 import { PluginProblemDock, type PluginProblemDockProps } from "./plugin-problem-dock";
@@ -660,6 +663,7 @@ export function Chat({
 			const target = escAbortTarget({
 				abortAsk: abortAskRef.current !== null,
 				sideThread: sideThreadOpenRef.current,
+				notesShown: notesShownRef.current,
 				mermaidFocus: mermaidFocusRef.current !== null || figureFocusRef.current !== null,
 				planOpen: planOpenRef.current,
 				setupOpen: setupOpenRef.current,
@@ -1209,8 +1213,12 @@ export function Chat({
 			});
 		} else sideThread.open(args);
 	}, [nativeMessages, recording.active, recording.destinationId, recording.finishFor, sideThread.open, sideThread.state]);
+	// Plan 052: every way to open a side question goes through the side panel's opener
+	// (floating while the panel is closed, docked while it is open).
+	const openInPanelRef = useRef(openSideThread);
+	const openSideThreadAnywhere = useCallback((args: SideThreadOpenArgs) => openInPanelRef.current(args), []);
 	const goToCurrentSideStep = sideThread.state && sideThread.currentSegmentId && sideThread.state.segmentId !== sideThread.currentSegmentId
-		? () => openSideThread({ sourceMessageId: sideThread.currentSegmentId!, anchor: sideThread.state!.anchor }) : undefined;
+		? () => openSideThreadAnywhere({ sourceMessageId: sideThread.currentSegmentId!, anchor: sideThread.state!.anchor }) : undefined;
 	const sideDictationFor = (id: string) => {
 		const destinationId = `side:${id}`;
 		const owns = recording.destinationId === destinationId;
@@ -1227,7 +1235,7 @@ export function Chat({
 				data-has-history={hasHistory} aria-label={hasHistory ? "Open side conversation" : "Ask a side question"}
 				title={hasHistory ? "Open side conversation" : "Ask a side question"}
 				className={hasHistory ? "border border-border/60 text-muted-foreground" : "text-muted-foreground/40 hover:text-muted-foreground"}
-				onClick={(event) => openSideThread({ sourceMessageId, anchor: { kind: "element", element: event.currentTarget } })}>
+				onClick={(event) => openSideThreadAnywhere({ sourceMessageId, anchor: { kind: "element", element: event.currentTarget } })}>
 				<MessageCircleQuestionIcon aria-hidden className="size-3.5" fill="currentColor" fillOpacity={hasHistory ? 0.12 : 0} />
 			</Button>
 		</div>;
@@ -1237,18 +1245,44 @@ export function Chat({
 	sideSegmentRef.current = sideThread.state?.segmentId ?? null;
 	const closeSideThreadRef = useRef(closeSideThread);
 	closeSideThreadRef.current = closeSideThread;
+	const notesShownRef = useRef(false);
 	const toggleQuestionThread = useCallback(() => {
 		if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller)) return;
+		if (notesShownRef.current) return; // the side panel switches to Side questions
 		if (sideThreadOpenRef.current) closeSideThreadRef.current();
-		else openSideThread({ anchor: { kind: "composer" }, questionCallId: pendingRef.current?.toolCallId });
-	}, [controller, openSideThread]);
+		else openSideThreadAnywhere({ anchor: { kind: "composer" }, questionCallId: pendingRef.current?.toolCallId });
+	}, [controller, openSideThreadAnywhere]);
 	useEffect(() => {
 		window.addEventListener(kbdEventForChat("toggle-question-thread"), toggleQuestionThread);
 		return () => window.removeEventListener(kbdEventForChat("toggle-question-thread"), toggleQuestionThread);
 	}, [toggleQuestionThread]);
 	// Advancing the lesson does not close or disable an old conversation.
-	const sideActions = useMemo(() => createSideQuestionActions({ open: openSideThread }), [openSideThread]);
+	const sideActions = useMemo(() => createSideQuestionActions({ open: openSideThreadAnywhere }), [openSideThreadAnywhere]);
 	const selectionActions = useMemo(() => [citeAction, ...sideActions], [citeAction, sideActions]);
+	const formulaSheet = useFormulaSheetInfo(chatId);
+	const notesElements = useMemo(() => ({
+		shown: <ExamNotesView chatId={chatId} fileName={formulaSheet?.fileName} visible />,
+		hidden: <ExamNotesView chatId={chatId} fileName={formulaSheet?.fileName} visible={false} />,
+	}), [chatId, formulaSheet?.fileName]);
+	const sidePanelOpen = sideThread.state?.mode === "panel";
+	const validSideSegments = useMemo(
+		() => (sidePanelOpen ? new Set(sideThread.threads.map((thread) => thread.anchor.messageId).filter((id) => sideSegmentId(nativeMessages, id) === id)) : undefined),
+		[sidePanelOpen, sideThread.threads, nativeMessages],
+	);
+	const sidePanel = useSidePanel({
+		chatId,
+		currentSegmentId: sideThread.currentSegmentId,
+		formulaSheet,
+		sideThread: { ...sideThread, open: openSideThread },
+		finishSideDictation: (id) => recording.finishFor(`side:${id}`),
+		sideDictationFor,
+		notesView: (shown) => (shown ? notesElements.shown : notesElements.hidden),
+		composer: () => composerInputRef.current,
+		validSegmentIds: validSideSegments,
+		onCurrentStep: goToCurrentSideStep,
+	});
+	openInPanelRef.current = sidePanel.openExisting;
+	notesShownRef.current = sidePanel.notesShown;
 	const router = useRouter();
 	const transcriptElementRef = useRef<HTMLElement | null>(null);
 	transcriptElementRef.current = transcriptElement;
@@ -1991,6 +2025,7 @@ export function Chat({
 		>
 		<JobsContext.Provider value={jobs}>
 		<CitationActionsContext.Provider value={citationActions}>
+		<CourseFileLinksProvider chatId={chatId}>
 		{/* The session surface: the transcript column (header + scroller) and
 		    the plan-tree panel as full-height SIBLINGS — the panel spans top to
 		    bottom exactly like the left sidebar, and the header (name + phase
@@ -2089,7 +2124,7 @@ export function Chat({
 						onOpenChange={(open) => { findOpenRef.current = open; }}
 						onOpenSideThread={({ sourceMessageId }) => {
 							const entry = document.querySelector<HTMLElement>(`[data-side-segment-id="${sourceMessageId}"]`);
-							openSideThread({ sourceMessageId, anchor: entry ? { kind: "element", element: entry } : { kind: "composer" } });
+							openSideThreadAnywhere({ sourceMessageId, anchor: entry ? { kind: "element", element: entry } : { kind: "composer" } });
 						}}
 					/>
 					{/* The plan chip (owner, plan-placement round): session-level
@@ -2141,6 +2176,7 @@ export function Chat({
 						<PhaseChip phase={phases.at(-1) ?? "probe"} />
 					)}
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
+					{sidePanel.button}
 				</TopBar>
 
 				<div ref={sessionFindScopeRef} className="relative flex min-h-0 flex-1">
@@ -2625,43 +2661,8 @@ export function Chat({
 					}}
 				/>
 				</Conversation>
-				{sideThread.state?.mode === "panel" && (
-					<SideThreadPanel>
-						<SideThreadBody
-							key={sideThread.state.threadId}
-							state={sideThread.state}
-							chatId={chatId}
-							draft={sideThread.draftFor(sideThread.state.threadId)}
-							readDraft={sideThread.draftFor.bind(null, sideThread.state.threadId)}
-							dictation={sideDictationFor(sideThread.state.threadId)}
-							onDraftChange={sideThread.saveDraft.bind(null, sideThread.state.threadId)}
-							onAsk={(text, retry) => sideThread.ask(text, retry, sideThread.state!.threadId)}
-							onStop={sideThread.stop}
-							onExpand={sideThread.expand}
-							onFloat={sideThread.float}
-							onClose={closeSideThread}
-							onCurrentStep={goToCurrentSideStep}
-						/>
-					</SideThreadPanel>
-				)}
-
-				{sideThread.state?.mode === "popover" && (
-					<SideThreadPopover
-						state={sideThread.state}
-						chatId={chatId}
-						draft={sideThread.draftFor(sideThread.state.threadId)}
-						readDraft={sideThread.draftFor.bind(null, sideThread.state.threadId)}
-						dictation={sideDictationFor(sideThread.state.threadId)}
-						onDraftChange={sideThread.saveDraft.bind(null, sideThread.state.threadId)}
-						composer={() => composerInputRef.current}
-						onAsk={(text, retry) => sideThread.ask(text, retry, sideThread.state!.threadId)}
-						onStop={sideThread.stop}
-						onExpand={sideThread.expand}
-						onFloat={sideThread.float}
-						onClose={closeSideThread}
-						onCurrentStep={goToCurrentSideStep}
-					/>
-				)}
+				{sidePanel.panel}
+				{sidePanel.popover}
 
 				{/* The session-scoped focuses (chrome-melt wave, 2026-09-19): mounted
 				    INSIDE the session area — absolute inset-0 siblings of the scroller,
@@ -2726,6 +2727,7 @@ export function Chat({
 				</div>
 			</div>
 		</div>
+		</CourseFileLinksProvider>
 		</CitationActionsContext.Provider>
 		</JobsContext.Provider>
 		</SessionMermaidContext.Provider>
@@ -2807,6 +2809,9 @@ export function escAbortTarget(s: {
 	/** An open side thread (#16, F11): Esc closes (and commits) it before
 	 *  anything else on the ladder. */
 	sideThread?: boolean;
+	/** Plan 052 part 2: Escape never closes the notes, and never closes a side
+	 *  conversation hidden behind them. */
+	notesShown?: boolean;
 	mermaidFocus: boolean;
 	planOpen: boolean;
 	setupOpen: boolean;
@@ -2820,7 +2825,7 @@ export function escAbortTarget(s: {
 	busy: boolean;
 }): EscAbortTarget {
 	if (s.abortAsk) return null; // the popup's own Esc — claimed by the dialog
-	if (s.sideThread) return "side-thread";
+	if (s.sideThread && !s.notesShown) return "side-thread";
 	if (s.mermaidFocus) return "mermaid";
 	if (s.planOpen) return "plan";
 	if (s.setupOpen) return "setup";
@@ -2884,6 +2889,199 @@ function TranscriptElementReporter({ onElement }: { onElement: (element: HTMLEle
 		return () => { window.clearInterval(id); onElement(null); };
 	}, [scrollRef, onElement]);
 	return null;
+}
+
+export interface SidePanelHostProps {
+	chatId: string;
+	currentSegmentId: string | null;
+	formulaSheet: { enabled: boolean; fileName: string; error?: "missing" | "failed" } | null;
+	sideThread: {
+		state: SideThreadState | null;
+		threads: SideChatThread[];
+		currentSegmentId: string | null;
+		open: (args: SideThreadOpenArgs) => void;
+		close: (expectedThreadId?: string) => void;
+		expand: () => void;
+		float: () => void;
+		draftFor: (threadId: string) => string;
+		saveDraft: (threadId: string, text: string, notify?: boolean) => void;
+		ask: (text: string, retry?: boolean, expectedThreadId?: string) => Promise<boolean>;
+		stop: () => void;
+	};
+	finishSideDictation?: (threadId: string) => Promise<void>;
+	sideDictationFor?: (threadId: string) => SideThreadHandlers["dictation"];
+	/** The exam notes; a function gets whether they are shown right now. */
+	notesView?: ReactNode | ((shown: boolean) => ReactNode);
+	/** Receives the opener for the existing ways (Ask, speech bubbles, Find, shortcut):
+	 *  floating while the panel is closed, docked in the panel while it is open. */
+	onRegisterOpen?: (open: (args: SideThreadOpenArgs) => void) => void;
+	composer?: () => HTMLElement | null;
+	/** Lesson steps that still exist; absent: every thread counts. */
+	validSegmentIds?: ReadonlySet<string>;
+	onCurrentStep?: () => void;
+}
+
+type SidePanelView = "side" | "notes";
+const SIDE_PANEL_VIEW_KEY = "lh:side-panel-view";
+
+function readSidePanelView(): SidePanelView {
+	try { return window.localStorage.getItem(SIDE_PANEL_VIEW_KEY) === "notes" ? "notes" : "side"; } catch { return "side"; }
+}
+
+function writeSidePanelView(view: SidePanelView) {
+	try { window.localStorage.setItem(SIDE_PANEL_VIEW_KEY, view); } catch { /* storage denied */ }
+}
+
+/** Plan 052 part 2: the side panel's state (button, switch, list, existing ways).
+ *  The pieces go to different places of the session: the button into the top bar,
+ *  the panel and the floating conversation into the row. */
+export function useSidePanel(props: SidePanelHostProps) {
+	const { chatId, currentSegmentId, formulaSheet, sideThread, finishSideDictation, sideDictationFor, notesView, onRegisterOpen, composer, validSegmentIds, onCurrentStep } = props;
+	const notesOn = !!formulaSheet?.enabled;	const [view, setView] = useState<SidePanelView>(() => (typeof window === "undefined" ? "side" : readSidePanelView()));
+	const [notesOpen, setNotesOpen] = useState(false);
+	const [notesMounted, setNotesMounted] = useState(false);
+	const [, force] = useReducer((n: number) => n + 1, 0);
+	const state = sideThread.state;
+	const open = state?.mode === "panel" || (notesOpen && notesOn);
+	const shown: SidePanelView = open && notesOn && view === "notes" ? "notes" : "side";
+	if (!notesOn && notesOpen) setNotesOpen(false);
+	if (shown === "notes" && !notesMounted) setNotesMounted(true);
+	if (!open && notesMounted) setNotesMounted(false);
+	const latest = useRef({ props, shown, open, notesOn });
+	latest.current = { props, shown, open, notesOn };
+
+	const chooseView = (next: SidePanelView) => { setView(next); writeSidePanelView(next); };
+	const openCurrentDocked = () => {
+		if (!currentSegmentId) return;
+		sideThread.open({ sourceMessageId: currentSegmentId, anchor: { kind: "composer" } });
+		sideThread.expand();
+	};
+	const showNotes = () => {		if (state?.mode === "panel") void finishSideDictation?.(state.threadId);
+		chooseView("notes");
+		setNotesOpen(true);
+		force();
+	};
+	const showSide = () => {
+		chooseView("side");
+		setNotesOpen(false);
+		if (!state) openCurrentDocked();
+		else if (state.mode !== "panel") sideThread.expand();
+		force();
+	};
+	const closeThread = (id: string | undefined) => {
+		if (!id) return;
+		if (finishSideDictation) void finishSideDictation(id).then(() => sideThread.close(id));
+		else sideThread.close(id);
+	};
+	const closePanel = () => {
+		setNotesOpen(false);
+		closeThread(state?.mode === "panel" ? state.threadId : undefined);
+		force();
+	};
+	const toggle = () => {		if (open) return closePanel();
+		if (!currentSegmentId) { if (notesOn) showNotes(); return; }
+		if (state?.mode === "popover") { chooseView("side"); sideThread.expand(); force(); return; }
+		if (notesOn && readSidePanelView() === "notes") return showNotes();
+		chooseView("side");
+		openCurrentDocked();
+		force();
+	};
+
+	const openExisting = useCallback((args: SideThreadOpenArgs) => {
+		const { props: current, open: panelOpen } = latest.current;
+		const before = current.sideThread.state;
+		current.sideThread.open(args);
+		if (!panelOpen) return;
+		setView("side");
+		writeSidePanelView("side");
+		setNotesOpen(false);
+		if (before?.mode !== "panel") current.sideThread.expand();
+		force();
+	}, []);
+	useEffect(() => { onRegisterOpen?.(openExisting); }, [onRegisterOpen, openExisting]);
+	const showSideRef = useRef(showSide);
+	showSideRef.current = showSide;
+	useEffect(() => {
+		const onShortcut = () => { if (latest.current.shown === "notes") showSideRef.current(); };
+		window.addEventListener(kbdEventForChat("toggle-question-thread"), onShortcut);
+		return () => window.removeEventListener(kbdEventForChat("toggle-question-thread"), onShortcut);
+	}, []);
+
+	const buttonLabel = open ? "Close side panel" : "Open side panel";
+	const button = (
+		<Button type="button" variant="ghost" size="icon-sm" data-testid="side-panel-button" className="lh-no-drag shrink-0 text-muted-foreground"
+			aria-expanded={open} aria-label={buttonLabel} title={buttonLabel}
+			disabled={!open && !currentSegmentId && !notesOn} onClick={toggle}>
+			<PanelRightIcon aria-hidden className="size-4" />
+		</Button>
+	);
+
+	const tab = (name: string, active: boolean, onClick: () => void, disabled = false) => (
+		<button type="button" role="tab" aria-selected={active} disabled={disabled} onClick={onClick}
+			className={cn("rounded-md px-2 py-1 font-ui text-xs transition-colors disabled:opacity-40", active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground")}>
+			{name}
+		</button>
+	);
+	const notes = typeof notesView === "function" ? notesView(shown === "notes") : notesView;
+	const panel = open ? (
+		<SideThreadPanel label={shown === "notes" ? "Exam notes" : "Side question"}>
+			{notesOn && (
+				<div role="tablist" aria-label="Side panel" className="mb-2 flex gap-1">
+					{tab("Side questions", shown === "side", showSide, !currentSegmentId && !state)}
+					{tab("Exam notes", shown === "notes", showNotes)}
+				</div>
+			)}
+			{state?.mode === "panel" && (
+				<div hidden={shown !== "side"} className={shown === "side" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+					<SideThreadBody
+						key={state.threadId}
+						state={state}
+						chatId={chatId}
+						draft={sideThread.draftFor(state.threadId)}
+						readDraft={sideThread.draftFor.bind(null, state.threadId)}
+						dictation={sideDictationFor?.(state.threadId)}
+						onDraftChange={sideThread.saveDraft.bind(null, state.threadId)}
+						onAsk={(text, retry) => sideThread.ask(text, retry, state.threadId)}
+						onStop={sideThread.stop}
+						onExpand={sideThread.expand}
+						onFloat={() => { setNotesOpen(false); sideThread.float(); force(); }}
+						onClose={() => closeThread(state.threadId)}
+						onCurrentStep={onCurrentStep}
+						threads={sideThread.threads}
+						validSegmentIds={validSegmentIds}
+						onSelectThread={(thread) => openExisting({ sourceMessageId: thread.anchor.messageId, anchor: { kind: "composer" } })}
+					/>
+				</div>
+			)}
+			{notesOn && (notesMounted || shown === "notes") && (
+				<div hidden={shown !== "notes"} className={shown === "notes" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>{notes}</div>
+			)}
+		</SideThreadPanel>
+	) : null;
+	const popover = state?.mode === "popover" ? (
+		<SideThreadPopover
+			state={state}
+			chatId={chatId}
+			draft={sideThread.draftFor(state.threadId)}
+			readDraft={sideThread.draftFor.bind(null, state.threadId)}
+			dictation={sideDictationFor?.(state.threadId)}
+			onDraftChange={sideThread.saveDraft.bind(null, state.threadId)}
+			composer={composer ?? (() => null)}
+			onAsk={(text, retry) => sideThread.ask(text, retry, state.threadId)}
+			onStop={sideThread.stop}
+			onExpand={() => { chooseView("side"); sideThread.expand(); force(); }}
+			onFloat={sideThread.float}
+			onClose={() => closeThread(state.threadId)}
+			onCurrentStep={onCurrentStep}
+		/>
+	) : null;
+	return { button, panel, popover, notesShown: shown === "notes", openExisting };
+}
+
+/** Host-only composition/test seam; never part of the plugin SDK. */
+export function SidePanelHost(props: SidePanelHostProps): ReactNode {
+	const { button, panel, popover } = useSidePanel(props);
+	return <>{button}{panel}{popover}</>;
 }
 
 /** Host-only composition/test seam; never part of the plugin SDK. */

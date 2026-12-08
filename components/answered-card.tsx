@@ -10,6 +10,7 @@ import { useDisclosure } from "@/components/disclosure-store";
 import { PathText } from "@/components/file-path-chip";
 import { cn } from "@/lib/utils";
 import { ToolContentResponse } from "@/components/ai-elements/message";
+import { CourseFileLinksContext } from "@/components/course-file-link";
 import type { QuestionAnswerData } from "@/src/core";
 import { answeredOptionLetters, answerForPresentation, parseAskInput, parseQuizInput } from "@/src/core";
 import { useAppearance } from "@/components/settings/appearance";
@@ -246,7 +247,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId, findKey }
 										{(key || sel) && <GlyphMark kind={key ? "check" : "x"} className="size-3.5" />}
 									</span>
 								)}
-								<span data-answered-option-label="" className={cn(!sel && "text-muted-foreground")}>
+								<CourseFileLinksContext.Provider value={null}><span data-answered-option-label="" className={cn(!sel && "text-muted-foreground")}>
 									<ToolContentResponse>{opt.label}</ToolContentResponse>
 									{descByIndex.get(opt.index) && (
 										// Ask-option subtext (owner, 2026-10-12): same markdown path
@@ -256,7 +257,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId, findKey }
 											{descByIndex.get(opt.index)}
 										</ToolContentResponse>
 									)}
-								</span>
+								</span></CourseFileLinksContext.Provider>
 							</div>
 						);
 					})}

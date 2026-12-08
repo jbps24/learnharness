@@ -55,6 +55,13 @@ async function mountHarness(fetchImpl: (input: string | URL | Request, init?: Re
 	Object.defineProperty(win, "localStorage", { configurable: true, writable: true, value: storage });
 	Object.defineProperty(win, "navigator", { configurable: true, writable: true, value: navigatorStub });
 
+	// The popover is placed by MenuShell, which measures its chip and takes focus.
+	const proto = win.HTMLElement.prototype as unknown as Record<string, unknown>;
+	if (typeof proto.getBoundingClientRect !== "function") {
+		proto.getBoundingClientRect = () => ({ top: 10, bottom: 30, left: 10, right: 200, width: 190, height: 20, x: 10, y: 10, toJSON() {} });
+	}
+	if (typeof proto.focus !== "function") proto.focus = () => {};
+
 	const source: NotifySource = {
 		close() {},
 		onOpen() {},
@@ -70,6 +77,9 @@ async function mountHarness(fetchImpl: (input: string | URL | Request, init?: Re
 		Element: win.Element,
 		Node: win.Node,
 		HTMLInputElement: win.HTMLInputElement,
+		HTMLTextAreaElement: win.HTMLTextAreaElement ?? win.HTMLElement,
+		requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0),
+		cancelAnimationFrame: (id: number) => clearTimeout(id),
 		Event: win.Event,
 		MouseEvent: win.MouseEvent,
 		CustomEvent: win.CustomEvent,
@@ -198,6 +208,41 @@ describe("SessionCourseFiles — changed chip", () => {
 		assert.equal(posts[0]!.url, "/api/chats/chat-1/course/replace");
 		assert.equal(posts[0]!.method, "POST");
 		assert.deepEqual(posts[0]!.body, { path: "/course/notes.pdf", newPath: "/course/notes.pdf" });
+	});
+
+	// The sidebar frame and its session list clip their children, so the popover must not be one of them.
+	it("changed chip popover is drawn outside the sidebar and survives a press inside", async () => {
+		const data: CourseResponse = {
+			material: {
+				files: [
+					{ path: "/course/notes.pdf", addedAt: "2026-11-24T10:00:00.000Z", via: "learner", binding: true, status: "assigned", changedOnDisk: true },
+				],
+				methods: [],
+				conflicts: [],
+			},
+			nodes: [],
+		};
+		const h = await mountHarness(async () => jsonResponse(data));
+		await act(async () => {
+			findButtonByText(h.doc, "Files (1)").click();
+		});
+		await act(async () => {
+			findButtonByText(h.doc, "changed").click();
+		});
+
+		const popover = h.doc.querySelector('[role="dialog"]');
+		assert.ok(popover, "Expected popover dialog to open");
+		assert.equal(h.doc.getElementById("root")!.contains(popover), false, "Popover is not inside the clipped sidebar tree");
+
+		await act(async () => {
+			findButtonByText(h.doc, "Update").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		});
+		assert.ok(h.doc.querySelector('[role="dialog"]'), "A press on Update keeps the popover open");
+
+		await act(async () => {
+			h.doc.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		});
+		assert.ok(!h.doc.querySelector('[role="dialog"]'), "A press outside closes the popover");
 	});
 
 	it("closes changed chip popover when Update succeeds", async () => {

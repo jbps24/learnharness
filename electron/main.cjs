@@ -26,6 +26,7 @@
 
 const { app, BrowserWindow, Menu, ipcMain, nativeTheme, session, shell, dialog } = require("electron");
 const { pickAttachmentPath } = require("./attachment-picker.cjs");
+const { pickFormulaFile } = require("./formula-file-picker.cjs");
 const { createChatGPT, fileStore } = require("./chatgpt.cjs");
 const { attachChatGPTChild, trustedSender, chatGPTControl } = require("./chatgpt-ipc.cjs");
 const { createSubscriptions, loadSubscriptionSDK } = require("./subscriptions.cjs");
@@ -842,6 +843,10 @@ async function main() {
 		BrowserWindow, dialog, trustedAppWindows, origin: new URL(url).origin,
 	}));
 
+	ipcMain.handle("lh:formula-file:pick", (event, mode) => pickFormulaFile(event, mode, {
+		BrowserWindow, dialog, trustedAppWindows, origin: new URL(url).origin,
+	}));
+
 	// Plan 007 part 7: open a course file. The renderer names (chatId, path);
 	// main asks the server which files the chat lists and opens only a listed
 	// path. Anything else is refused silently.
@@ -856,6 +861,26 @@ async function main() {
 			if (!res.ok) return;
 			const body = await res.json();
 			if (!body?.material?.files?.some((file) => file.path === filePath)) return;
+			await shell.openPath(filePath);
+		} catch {
+			/* refuse silently */
+		}
+	});
+
+	// Plan 052 part 1: open the chat's exam notes file.
+	// Main asks the server for the path; the renderer supplies only the chat id.
+	ipcMain.handle("lh:open-formula-file", async (event, chatId) => {
+		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) return;
+		if (typeof chatId !== "string" || !chatId) return;
+		try {
+			const res = await fetch(`${new URL(url).origin}/api/chats/${encodeURIComponent(chatId)}/formula-sheet`, {
+					redirect: "manual",
+					headers: desktopAPISecret ? { [HEADER]: desktopAPISecret } : undefined,
+				});
+			if (!res.ok) return;
+			const body = await res.json();
+			const filePath = body?.path;
+			if (!body?.formulaSheet?.enabled || typeof filePath !== "string" || !path.isAbsolute(filePath) || !filePath.endsWith(".md")) return;
 			await shell.openPath(filePath);
 		} catch {
 			/* refuse silently */

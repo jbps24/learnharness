@@ -71,6 +71,9 @@ import { assignmentTargets, labelTargets } from "../core/course-assign.ts";
 import type { ChatStore } from "../core/ports.ts";
 import { createBookRouteWorker } from "../agent/subagents/book-route.ts";
 import { createCourseAssignWorker, createCourseLabelWorker } from "../agent/subagents/course-assign.ts";
+import { createFormulaCollector } from "../agent/subagents/formula-collector.ts";
+import { readFormulaFile, writeFormulaFile } from "./formula-file.ts";
+import { createFormulaSheetQueue } from "./formula-sheet-queue.ts";
 import { createCourseAssignQueue } from "./course-assign-queue.ts";
 import { detectCourseFileChanges, mergeDetectedCourseFileChanges } from "./course-fingerprint.ts";
 export { detectCourseFileChanges };
@@ -157,6 +160,14 @@ const courseAssignQueue = createCourseAssignQueue({
 	labelWorker: createCourseLabelWorker({ engineFor: () => resolveEngine("pdfReader") }),
 	bookRouteWorker: createBookRouteWorker({ engineFor: () => resolveEngine("pdfReader") }),
 	emit,
+});
+
+export const formulaSheetQueue = createFormulaSheetQueue({
+	chatStore: stores.chatStore,
+	jobStore: stores.jobStore,
+	collector: createFormulaCollector({ engineFor: () => resolveEngine("formulaCollector") }),
+	readFile: readFormulaFile,
+	writeFile: writeFormulaFile,
 });
 
 export interface MaterialKindBackfillDeps {
@@ -1168,6 +1179,8 @@ export async function handleChatInput(
 				const admittedMessages = turnMessages.filter((message) => !tentativeSideIds.has((message as LhMessage).id) || admittedSideIds.has((message as LhMessage).id));
 				const stamped = persistTurn(stores.chatStore, chatId, persistBaseCount, admittedMessages, isAborted);
 				noteSteersDurable(chatId, stores.chatStore.getChat(chatId)?.messages ?? stamped);
+					// Formula collecting starts in a later tick: the reply's settlement never waits for it.
+					if (!isAborted && record.kind !== "practice") setImmediate(() => void formulaSheetQueue.kick(chatId));
 					assignAddedCourseFiles(chatId, collectCourseFiles(chatId, record.messages.length));
 				backfillMaterialKinds(chatId);
 				// usage log append (idempotent per turn id) — the stats bar

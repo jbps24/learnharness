@@ -119,6 +119,7 @@ function createMemoryChatStore(): ChatStore {
 		},
 		getCourseMaterial: () => null,
 		setCourseMaterial: () => {},
+		setFormulaSheet: () => {},
 		setTeachingStyle: () => {},
 		setArchived: () => { throw new Error("unused"); },
 	};

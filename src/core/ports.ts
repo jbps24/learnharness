@@ -28,6 +28,7 @@ import type {
 	CoverageEntry,
 	SessionCheckpoint,
 	CourseMaterial,
+	FormulaSheet,
 	SideChatThread,
 	TurnUsage,
 	NotesSource,
@@ -103,6 +104,7 @@ export interface ChatStore {
 	updateSideChats(id: string, update: (threads: SideChatThread[]) => SideChatThread[]): SideChatThread[] | null;
 	getCourseMaterial(chatId: string): CourseMaterial | null;
 	setCourseMaterial(chatId: string, material: CourseMaterial): void;
+	setFormulaSheet(id: string, sheet: FormulaSheet): void;
 	/** Mark a running session overview-first (plan 024). Silent, not conversation activity. */
 	setTeachingStyle(chatId: string, teachingStyle: "overview-first"): void;
 	/** Mark a session archived or unarchived; not conversation activity. */
