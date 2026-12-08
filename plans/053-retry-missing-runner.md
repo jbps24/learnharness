@@ -1,6 +1,6 @@
 # 053 — CI restarts a job that never got a machine
 
-Status: **approved** 2026-12-08 (full). Runs after PR #14 is merged; goes to `main` with the next change, not on its own.
+Status: **done** 2026-12-08, green (full, one fix round). On the branch; goes to `main` with the next change, not on its own.
 
 ## Starting a session on this plan
 
@@ -69,5 +69,5 @@ After the merge, the next failed run on the fork shows a `Retry missing runner` 
 
 | Part | Status |
 |---|---|
-| 1 Restart workflow | not started |
-| Build and install | not started |
+| 1 Restart workflow | green 2026-12-08 |
+| Build and install | not needed, the app did not change |

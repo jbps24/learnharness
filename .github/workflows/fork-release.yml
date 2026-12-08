@@ -5,6 +5,11 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      ci_run_id:
+        description: Run id of a successful push CI run of ci.yml on main
+        required: true
 
 permissions:
   contents: read
@@ -19,17 +24,43 @@ env:
 jobs:
   draft:
     name: Draft fork release
-    if: github.repository == 'jbps24/learnharness' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.repository == 'jbps24/learnharness' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      head_sha: ${{ steps.commit.outputs.head_sha }}
     steps:
+      - name: Find the commit to release
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_RUN_ID: ${{ github.event.inputs.ci_run_id }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ ! "$CI_RUN_ID" =~ ^[0-9]+$ ]]; then
+              echo "::error::ci_run_id must be digits only"
+              exit 1
+            fi
+            info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID" --jq '[.path, .event, .head_branch, .conclusion, .head_sha] | join(" ")')
+            read -r path event branch conclusion sha <<<"$info"
+            if [[ "$path" != .github/workflows/ci.yml* || "$event" != push || "$branch" != main || "$conclusion" != success ]]; then
+              echo "::error::Run $CI_RUN_ID is not a successful push run of ci.yml on main"
+              exit 1
+            fi
+          else
+            sha="$RUN_HEAD_SHA"
+          fi
+          echo "head_sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ steps.commit.outputs.head_sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: "26"
@@ -45,7 +76,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ steps.commit.outputs.head_sha }}
         run: gh release create "v$VERSION" --draft --target "$HEAD_SHA" --title "$VERSION" --generate-notes
 
   package:
@@ -71,7 +102,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ needs.draft.outputs.head_sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: "26"
