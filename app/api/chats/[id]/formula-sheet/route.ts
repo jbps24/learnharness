@@ -39,6 +39,25 @@ function insideDataFolder(real: string): boolean {
 	return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+/** Return the chat's formula sheet summary, path, and optionally the file text (plan 052). */
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+	const { id } = await params;
+	const record = getChat(id);
+	if (!record) return Response.json({ error: "Not found" }, { status: 404 });
+	if (record.kind === "practice" || !record.formulaSheet) return Response.json({ formulaSheet: null });
+	const sheet = record.formulaSheet;
+	const body: { formulaSheet: ReturnType<typeof summaryOf>; path: string; text?: string; readError?: "missing" | "failed" } = {
+		formulaSheet: summaryOf(sheet),
+		path: sheet.path,
+	};
+	if (sheet.enabled && new URL(req.url).searchParams.get("text") === "1") {
+		const read = readFormulaFile(sheet.path);
+		if (read.ok) body.text = read.text;
+		else body.readError = read.error === "missing" ? "missing" : "failed";
+	}
+	return Response.json(body);
+}
+
 /** Turn formula collecting on or off for a chat, and pick or create its Markdown file (plan 049). */
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;

@@ -37,6 +37,20 @@ const LABELS = {
 	},
 } as const;
 
+/** A bare formula (no `$`) with LaTeX-like characters is wrapped in `$...$`; anything else stays as it is. */
+function formulaText(formula: string): string {
+	return !formula.includes("$") && /[\\=^_]/.test(formula) ? `$${formula.trim()}$` : formula;
+}
+
+const PAGE_LABEL = /^(?:(?:seiten|seite|pages|page)\.?|(?:pp|p|s)\.)(?=\s|$|\d)/i;
+
+/** The page text without leading page labels ("S.", "Seite", "pp.", "page" ..., repeated ones too). */
+function pagesWithoutLabel(pages: string): string {
+	let rest = pages.trim();
+	for (let m = PAGE_LABEL.exec(rest); m; m = PAGE_LABEL.exec(rest)) rest = rest.slice(m[0].length).trim();
+	return rest;
+}
+
 /** One entry as Markdown, without the entry comments and without a trailing newline. */
 export function renderFormulaEntry(entry: FormulaEntry, language: "de" | "en"): string {
 	const l = LABELS[language];
@@ -54,7 +68,7 @@ export function renderFormulaEntry(entry: FormulaEntry, language: "de" | "en"): 
 		out.push(`#### ${entry.title}`, "");
 		if (entry.formulas.length > 0) {
 			out.push(`**${l.formulas}:**`);
-			for (const f of entry.formulas) out.push(`- ${f}`);
+			for (const f of entry.formulas) out.push(`- ${formulaText(f)}`);
 			out.push("");
 		}
 		out.push(`**${l.recipe}**`);
@@ -66,7 +80,8 @@ export function renderFormulaEntry(entry: FormulaEntry, language: "de" | "en"): 
 	}
 	let source: string;
 	if (entry.course) {
-		source = entry.course.pages ? `${entry.course.file}, ${l.page} ${entry.course.pages}` : entry.course.file;
+		const pages = entry.course.pages ? pagesWithoutLabel(entry.course.pages) : "";
+		source = pages ? `${entry.course.file}, ${l.page} ${pages}` : entry.course.file;
 	} else {
 		source = l.tutor;
 	}

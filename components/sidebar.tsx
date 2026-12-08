@@ -85,6 +85,8 @@ declare global {
 			chooseAttachmentFolder?: () => Promise<string | null>;
 			/** Choose a Markdown file for the session's formula sheet. */
 			chooseFormulaFile?: (mode: "new" | "existing") => Promise<string | null>;
+			/** Open the chat's exam notes file in the usual editor; main takes the path from the server. */
+			openFormulaFile?: (chatId: string) => Promise<void>;
 			/** Open only the app-owned community plugins directory. */
 			openPluginsFolder?: () => Promise<void>;
 			/** External Next desktop-dev uses the server's web connections. */

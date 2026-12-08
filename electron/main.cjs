@@ -867,6 +867,26 @@ async function main() {
 		}
 	});
 
+	// Plan 052 part 1: open the chat's exam notes file.
+	// Main asks the server for the path; the renderer supplies only the chat id.
+	ipcMain.handle("lh:open-formula-file", async (event, chatId) => {
+		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) return;
+		if (typeof chatId !== "string" || !chatId) return;
+		try {
+			const res = await fetch(`${new URL(url).origin}/api/chats/${encodeURIComponent(chatId)}/formula-sheet`, {
+					redirect: "manual",
+					headers: desktopAPISecret ? { [HEADER]: desktopAPISecret } : undefined,
+				});
+			if (!res.ok) return;
+			const body = await res.json();
+			const filePath = body?.path;
+			if (!body?.formulaSheet?.enabled || typeof filePath !== "string" || !path.isAbsolute(filePath) || !filePath.endsWith(".md")) return;
+			await shell.openPath(filePath);
+		} catch {
+			/* refuse silently */
+		}
+	});
+
 	// Only the trusted app window can open this fixed directory. The
 	// renderer supplies no path (and this channel cannot open a file).
 	ipcMain.handle("lh:plugins:open-folder", async (event) => {

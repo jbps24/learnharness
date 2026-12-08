@@ -78,7 +78,7 @@ describe("path-only preload bridge", () => {
 		// plan 049 part 4: preload bridge includes chooseFormulaFile
 		assert.deepEqual(Object.keys(f.bridge).sort(), [
 			"chatgpt", "checkForUpdates", "chooseAttachmentFolder", "chooseFormulaFile", "dismissStartupMessage", "expandWindow", "getPathForFile", "getUpdateState", "getZoom",
-			"installUpdate", "onOpenSettings", "onUpdateStatus", "onZoom", "openCourseFile", "openPluginsFolder", "platform", "setAppearance", "subscriptions", "takeStartupMessage",
+			"installUpdate", "onOpenSettings", "onUpdateStatus", "onZoom", "openCourseFile", "openFormulaFile", "openPluginsFolder", "platform", "setAppearance", "subscriptions", "takeStartupMessage",
 		]);
 		assert.equal(f.bridge.platform, "darwin");
 		for (const name of ["webUtils", "ipcRenderer", "electron", "fs", "require", "readFile", "writeFile", "uploadFile", "openPath"]) {

@@ -1,6 +1,6 @@
 # 052 — A right panel for side questions and exam notes
 
-Status: **approved** 2026-12-08 (both parts full). PR #14 waits for this plan.
+Status: **done** 2026-12-08, both parts green (full); installed as LearnHarness Local 2026-12-08 09:26. Merge through PR #14.
 
 ## Starting a session on this plan
 
@@ -99,6 +99,6 @@ In the installed app, Regelungssysteme chat: the top-right button opens the pane
 
 | Part | Status |
 |---|---|
-| 1 Format, read and open | not started |
-| 2 Panel, list, notes | not started |
-| Build and install | not started |
+| 1 Format, read and open | green 2026-12-08 |
+| 2 Panel, list, notes | green 2026-12-08 |
+| Build and install | installed 2026-12-08 09:26 |

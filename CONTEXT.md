@@ -165,3 +165,7 @@ _Avoid_: Score, grade
 **Recipe**:
 One entry of the formula sheet: the formulas, general steps and one short solved example for one kind of exam task, following the course method.
 _Avoid_: Cookbook, worked example
+
+**Side panel**:
+The docked column right of the lesson. It shows a side conversation or the exam notes.
+_Avoid_: Right sidebar
