@@ -74,7 +74,7 @@ function fakeSequence(sequence: FakeStep[]) {
 		});
 		const lines = [
 			...(step.conversationId ? [JSON.stringify({ event: "init", conversation_id: step.conversationId })] : []),
-			...(step.steps ?? []).map((usage) => JSON.stringify({ event: "step_update", usage })),
+			...(step.steps ?? []).map((usage) => JSON.stringify({ event: "step_update", step_update: { usage } })),
 			JSON.stringify({ event: "result", result: step.result }),
 		].join("\n") + "\n";
 
@@ -442,8 +442,8 @@ describe("antigravity resume stream", () => {
 		assert.equal(argValue(calls[3]!.args, "--conversation"), "conv-fallback");
 	});
 
-	// plan 019 part 2: usage: two step_update usage events are summed; a cumulative result.usage is ignored
-	it("sums usage across step_update events and ignores cumulative result.usage", async () => {
+	// plan 054 part 2: usage comes from step_update.usage of the last step_update event with usage; cumulative result.usage is ignored
+	it("uses the last step_update.usage and ignores cumulative result.usage", async () => {
 		const chatId = trackChat("chat_resume_usage_1");
 		const { run } = fakeSequence([
 			{
@@ -462,10 +462,10 @@ describe("antigravity resume stream", () => {
 		const ctx = normalizeContext({ systemPrompt: "Sys", tools: [quizTool], messages: [{ role: "user", content: "Hi", timestamp: 1000 }] });
 		const result = await createAntigravityStream(run, () => "/fake/agy")(defaultModel, ctx, { sessionId: chatId }).result();
 
-		assert.equal(result.usage.input, 270);
-		assert.equal(result.usage.output, 65);
-		assert.equal(result.usage.cacheRead, 80);
-		assert.equal(result.usage.totalTokens, 415);
+		assert.equal(result.usage.input, 250);
+		assert.equal(result.usage.output, 45);
+		assert.equal(result.usage.cacheRead, 50);
+		assert.equal(result.usage.totalTokens, 345);
 	});
 
 	// plan 019 part 2: no sessionId: temporary folder, removed after the run; no link

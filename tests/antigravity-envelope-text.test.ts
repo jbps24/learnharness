@@ -18,7 +18,7 @@ function fakeRunSequence(outputs: Record<string, unknown>[]): { run: RunAntigrav
 		const output = outputs[index++]!;
 		calls.push({ args, cwd: options.cwd, prompt: readFileSync(options.cwd + "/request.txt", "utf8") });
 		const lines = [
-			JSON.stringify({ event: "step_update", usage: { input_tokens: 100, output_tokens: 20, cache_read_tokens: 30 } }),
+			JSON.stringify({ event: "step_update", step_update: { usage: { input_tokens: 100, output_tokens: 20, cache_read_tokens: 30 } } }),
 			JSON.stringify({ event: "result", result: output }),
 		].join("\n") + "\n";
 		return spawn(process.execPath, ["-e", `process.stdin.resume(); process.stdin.on('end', () => { process.stdout.write(${JSON.stringify(lines)}); process.exitCode=0; });`], { stdio: "pipe" });

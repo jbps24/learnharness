@@ -1,6 +1,6 @@
 # 054 — Side questions on agy fit the size cap, and agy token usage is read
 
-Status: **approved** 2026-12-08.
+Status: **done** 2026-12-08, both parts green (full; runs 20261208-145001-054-part-1 and 20261208-151405-054-part-2). Built and installed the same day.
 
 ## Starting a session on this plan
 

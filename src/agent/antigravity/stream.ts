@@ -64,8 +64,8 @@ const chatsInFlight = new Set<string>();
 
 type Built = { prompt: string; images: { path: string; data: string }[] };
 
-/** What one agy run reported: its result event, the usage summed over its
- *  step_update events (result.usage is cumulative over the conversation, so it
+/** What one agy run reported: its result event, the usage of the last
+ *  model call in its step_update events (result.usage is cumulative over the conversation, so it
  *  is not used) and the id of the conversation it ran in. */
 type AgyRun = { result: Record<string, unknown>; usage: Record<string, number>; conversationId?: string };
 
@@ -171,9 +171,14 @@ export function createAntigravityStream(run: RunAntigravity = (binary, args, opt
 							const result = events.findLast((e) => e.event === "result")?.result as Record<string, unknown> | undefined;
 							if (code !== 0 || !result || result.status !== "SUCCESS") throw new Error(typeof result?.error === "string" ? result.error : stderr || "Antigravity ended without a successful result.");
 							const usage: Record<string, number> = {};
-							for (const e of events) {
-								if (e.event !== "step_update" || !e.usage || typeof e.usage !== "object") continue;
-								for (const [key, value] of Object.entries(e.usage)) if (typeof value === "number" && Number.isFinite(value)) usage[key] = (usage[key] ?? 0) + value;
+							const lastCall = events.findLast((e) => {
+								const u = (e.step_update as Record<string, unknown> | undefined)?.usage;
+								return e.event === "step_update" && !!u && typeof u === "object";
+							});
+							const lastUsage = (lastCall?.step_update as Record<string, unknown> | undefined)?.usage as Record<string, unknown> | undefined;
+							for (const key of ["input_tokens", "output_tokens", "cache_read_tokens"]) {
+								const value = lastUsage?.[key];
+								usage[key] = typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 							}
 							const init = events.find((e) => e.event === "init");
 							resolve({ result, usage, conversationId: typeof init?.conversation_id === "string" && init.conversation_id ? init.conversation_id : undefined });
@@ -232,7 +237,7 @@ export function createAntigravityStream(run: RunAntigravity = (binary, args, opt
 					if (conversationId) writeLink(ownedChat, { conversationId, fingerprint: fingerprint(input.systemPrompt, input.tools, conversation), model: message.model, messageCount: conversation.length });
 				}
 				const count = (key: string) => Math.max(0, final.usage[key] ?? 0);
-				message.usage.input = Math.max(0, count("input_tokens") - count("cache_read_tokens"));
+				message.usage.input = count("input_tokens");
 				message.usage.output = count("output_tokens");
 				message.usage.cacheRead = count("cache_read_tokens");
 				message.usage.totalTokens = message.usage.input + message.usage.output + message.usage.cacheRead;

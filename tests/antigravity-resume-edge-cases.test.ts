@@ -59,7 +59,7 @@ function fakeSequence(sequence: FakeStep[]) {
 		const lines =
 			[
 				...(step.conversationId ? [JSON.stringify({ event: "init", conversation_id: step.conversationId })] : []),
-				JSON.stringify({ event: "step_update", usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0 } }),
+				JSON.stringify({ event: "step_update", step_update: { usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0 } } }),
 				JSON.stringify({ event: "result", result: step.result }),
 			].join("\n") + "\n";
 		return spawn(
