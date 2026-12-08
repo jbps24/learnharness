@@ -8,6 +8,8 @@ const require = createRequire(import.meta.url);
 const yaml = require("js-yaml") as { load(source: string): unknown };
 
 type Step = {
+	id?: string;
+	name?: string;
 	if?: string;
 	run?: string;
 	uses?: string;
@@ -20,6 +22,7 @@ type Job = {
 	needs?: string | string[];
 	"runs-on"?: string;
 	permissions?: Record<string, string>;
+	outputs?: Record<string, string>;
 	strategy?: {
 		"fail-fast"?: boolean;
 		matrix?: { include?: { os: string; platform: string; builder_args: string }[] };
@@ -42,39 +45,87 @@ function readForkWorkflow(): { raw: string; parsed: ForkWorkflow } {
 }
 
 describe("fork release workflow", () => {
-	// plan 041 part 2: on equals workflow_run { workflows: [CI], types: [completed], branches: [main] } and concurrency.cancel-in-progress is false
-	it("triggers on completed CI workflow_run on main with fork-release concurrency", () => {
+	// plan 053 part 1: on has workflow_run { workflows: [CI], types: [completed], branches: [main] } and workflow_dispatch with required ci_run_id
+	it("triggers on completed CI workflow_run on main and workflow_dispatch with required ci_run_id", () => {
 		const { parsed } = readForkWorkflow();
-		assert.deepEqual(parsed.on, {
-			workflow_run: { workflows: ["CI"], types: ["completed"], branches: ["main"] },
+		const on = parsed.on as {
+			workflow_run?: unknown;
+			workflow_dispatch?: { inputs?: { ci_run_id?: { required?: boolean } } };
+		};
+		assert.deepEqual(on.workflow_run, {
+			workflows: ["CI"],
+			types: ["completed"],
+			branches: ["main"],
 		});
+		assert.equal(on.workflow_dispatch?.inputs?.ci_run_id?.required, true);
 		assert.equal(parsed.concurrency?.group, "fork-release");
 		assert.equal(parsed.concurrency?.["cancel-in-progress"], false);
 	});
 
-	// plan 041 part 2: draft job if contains repo, conclusion == 'success', and event == 'push'
-	it("gates draft job on jbps24/learnharness, successful conclusion, and push event", () => {
+	// plan 053 part 1: draft job if allows workflow_dispatch on jbps24/learnharness and keeps the workflow_run rule
+	it("gates draft job on jbps24/learnharness for successful push workflow_run or workflow_dispatch", () => {
 		const { parsed } = readForkWorkflow();
 		const draft = parsed.jobs.draft;
 		assert.ok(draft?.if);
 		assert.ok(draft.if.includes("jbps24/learnharness"));
 		assert.ok(draft.if.includes("conclusion == 'success'"));
 		assert.ok(draft.if.includes("event == 'push'"));
+		assert.ok(draft.if.includes("workflow_dispatch"));
 	});
 
-	// plan 041 part 2: every checkout uses ref: ${{ github.event.workflow_run.head_sha }}
-	it("checks out the triggering workflow_run head_sha in every checkout step", () => {
+	// plan 053 part 1: draft gets actions: read in addition to contents: write
+	it("grants draft job contents: write and actions: read permissions", () => {
 		const { parsed } = readForkWorkflow();
+		assert.deepEqual(parsed.jobs.draft?.permissions, {
+			contents: "write",
+			actions: "read",
+		});
+	});
+
+	// plan 053 part 1: draft outputs head_sha and every checkout and the release target use it
+	it("checks out draft head_sha output in every checkout step and uses it for the release target", () => {
+		const { parsed } = readForkWorkflow();
+		const draft = parsed.jobs.draft;
+		assert.ok(draft?.outputs?.head_sha);
+
 		let checkoutCount = 0;
-		for (const job of Object.values(parsed.jobs)) {
+		for (const [jobName, job] of Object.entries(parsed.jobs)) {
 			for (const step of job.steps) {
 				if (step.uses?.startsWith("actions/checkout@")) {
 					checkoutCount += 1;
-					assert.equal(step.with?.ref, "${{ github.event.workflow_run.head_sha }}");
+					if (jobName === "draft") {
+						assert.match(String(step.with?.ref ?? ""), /^\$\{\{\s*steps\.[^.]+\.outputs\.head_sha\s*\}\}$/);
+					} else {
+						assert.equal(step.with?.ref, "${{ needs.draft.outputs.head_sha }}");
+					}
 				}
 			}
 		}
 		assert.ok(checkoutCount >= 2);
+
+		const releaseStep = draft.steps.find(step => step.run?.includes("gh release create"));
+		assert.ok(releaseStep);
+		const headShaExpr = /\$\{\{\s*steps\.[^.]+\.outputs\.head_sha\s*\}\}/;
+		const direct = headShaExpr.test(releaseStep.run ?? "");
+		const viaEnv = Object.entries(releaseStep.env ?? {}).some(
+			([key, value]) =>
+				headShaExpr.test(String(value)) && new RegExp(`\\$\\{?${key}\\b|\\$\\{\\{\\s*env\\.${key}\\s*\\}\\}`).test(releaseStep.run ?? ""),
+		);
+		assert.ok(direct || viaEnv);
+	});
+
+	// plan 053 part 1: first step of draft resolves head_sha from workflow_run or digits-only ci_run_id passed via env
+	it("resolves head_sha in the first step of draft from workflow_run or validated ci_run_id via env", () => {
+		const { parsed } = readForkWorkflow();
+		const firstStep = parsed.jobs.draft?.steps[0];
+		assert.ok(firstStep?.run);
+		assert.ok(firstStep.env && Object.values(firstStep.env).some(v => v.includes("ci_run_id")));
+		assert.equal(/\$\{\{[^}]*ci_run_id[^}]*\}\}/.test(firstStep.run), false);
+		assert.ok(firstStep.run.includes("ci.yml"));
+		assert.ok(firstStep.run.includes("main"));
+		assert.ok(firstStep.run.includes("push"));
+		assert.ok(firstStep.run.includes("success"));
+		assert.match(firstStep.run, /\[0-9\]\+|\\d\+/);
 	});
 
 	// plan 041 part 2: every uses is actions/checkout@v7, actions/setup-node@v7 (node-version "26"), or maxim-lobanov/setup-xcode@v1
