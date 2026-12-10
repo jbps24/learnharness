@@ -457,7 +457,7 @@ test("unsupported native tool intent fails without exposing executable calls", a
 	]);
 
 	assert.equal(events.some((event) => event.type === "toolcall_end"), false);
-	assert.match(getErrorMessage(events) ?? "", /unsupported native tool/);
+	assert.match(getErrorMessage(events) ?? "", /unsupported native tool call: Bash$/);
 });
 
 function bareToolUse(index: number, toolUse: ToolUse): string[] {
@@ -629,8 +629,8 @@ test("a bare-only rejection may finish with ordinary text instead of an MCP retr
 	const bare: ToolUse = { id: "toolu_bare_before_failure", name: "read", arguments: { path: "a" } };
 	const retry: ToolUse = { ...bare, id: "toolu_retry_before_failure" };
 	const failures = [
-		{ name: "an unknown native Bash call", lines: toBareToolUseMessage([{ ...retry, name: "Bash" }]), error: /unsupported native tool/ },
-		{ name: "a bare tool absent from the current declarations", lines: toBareToolUseMessage([{ ...retry, name: "send_to_user" }]), error: /unsupported native tool/ },
+		{ name: "an unknown native Bash call", lines: toBareToolUseMessage([{ ...retry, name: "Bash" }]), error: /unsupported native tool call: Bash$/ },
+		{ name: "a bare tool absent from the current declarations", lines: toBareToolUseMessage([{ ...retry, name: "send_to_user" }]), error: /unsupported native tool call: send_to_user$/ },
 		{ name: "an empty tool-use batch in the next message", lines: toToolUseMessage([]), error: /invalid tool batch/ },
 		{ name: "duplicate corrected intent IDs", lines: toToolUseMessage([retry, retry]), error: /invalid tool batch/ },
 		{ name: "a prefixed retry with no MCP request", lines: [...toToolUseMessage([retry]), exitWith(1, "")], error: /exited with code 1/ },
@@ -655,7 +655,7 @@ test("a bare name from a removed tool is not tolerated when no tools are declare
 	const bare: ToolUse = { id: "toolu_removed_read", name: "read", arguments: {} };
 	const { runClaude, calls } = createFakeRun(t, [...toBareToolUseMessage([bare]), HOLD]);
 	const events = await collectEvents(createClaudeCodeStreamFunction(runClaude)(getModel(), normalizeContext({ messages: [HI], tools: [] })));
-	assert.match(getErrorMessage(events) ?? "", /unsupported native tool/);
+	assert.match(getErrorMessage(events) ?? "", /unsupported native tool call: read$/);
 	assert.equal(events.some((event) => event.type === "toolcall_end"), false);
 	await assertCleanedUp(getOnlyCall(calls));
 });
