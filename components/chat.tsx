@@ -50,6 +50,7 @@ import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { JobsContext } from "@/components/jobs-context";
+import { buildFiguresAtDispatch, FiguresAtDispatchContext } from "@/components/figures-at-dispatch-context";
 import { StatsBar } from "@/components/stats-bar";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import {
@@ -1751,6 +1752,7 @@ export function Chat({
 	// (duplicate message ids). So: a settle during a busy turn defers the
 	// sync; the next idle fetch adopts the finished record.
 	const [jobs, setJobs] = useState<JobRecord[]>([]);
+	const figuresAtDispatch = useMemo(() => buildFiguresAtDispatch(messages, jobs, isDrawn), [messages, jobs, isDrawn]);
 	const takenBreakId = newestBreak?.state === "taken" ? newestBreak.toolCallId : undefined;
 	const [breakPrepState, setBreakPrepState] = useState<
 		{ toolCallId: string; status: "preparing" | "ready" | "failed" } | undefined
@@ -2024,6 +2026,7 @@ export function Chat({
 			}}
 		>
 		<JobsContext.Provider value={jobs}>
+		<FiguresAtDispatchContext.Provider value={figuresAtDispatch}>
 		<CitationActionsContext.Provider value={citationActions}>
 		<CourseFileLinksProvider chatId={chatId}>
 		{/* The session surface: the transcript column (header + scroller) and
@@ -2729,6 +2732,7 @@ export function Chat({
 		</div>
 		</CourseFileLinksProvider>
 		</CitationActionsContext.Provider>
+		</FiguresAtDispatchContext.Provider>
 		</JobsContext.Provider>
 		</SessionMermaidContext.Provider>
 		{/* The BYOK setup flow (owner, 2026-09-22): one mount serves the

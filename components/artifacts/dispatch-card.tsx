@@ -3,6 +3,8 @@
 import { useContext, useEffect, useState } from "react";
 import { CheckIcon, SettingsIcon, XIcon } from "lucide-react";
 import { JobsContext } from "@/components/jobs-context";
+import { FiguresAtDispatchContext, hasFigure } from "@/components/figures-at-dispatch-context";
+import { VisualOutputCard } from "@/components/artifacts/visual-output-card";
 import { ChatActionsContext } from "@/components/chat";
 import { isModelsRefusal, isProviderKeyRefusal, type JobKind, type JobRecord } from "@/src/core";
 import { BrailleSpinner } from "@/components/braille-spinner";
@@ -15,9 +17,12 @@ import { BrailleSpinner } from "@/components/braille-spinner";
  *
  *   job unknown → "dispatched" pulse (the jobs feed hasn't seen it yet)
  *   running     → live activity card (activity line + elapsed)
- *   done/error  → quiet one-liner ("finished" / "failed") — the artifact
- *                 itself arrives in the steer message right below, so the
- *                 box must not duplicate it.
+ *   done/error  → quiet one-liner ("finished" / "failed") — the result
+ *                 arrives in the steer message, so the box must not
+ *                 duplicate it.
+ *
+ * Figures are the exception: a done visual job with a non-empty svg renders
+ * the figure here (VisualOutputCard), and its steer card renders nothing.
  */
 const KIND_LABEL: Record<JobKind, string> = {
 	research: "Research agent",
@@ -30,6 +35,7 @@ const KIND_LABEL: Record<JobKind, string> = {
 export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: JobKind }) {
 	const jobs = useContext(JobsContext);
 	const job = jobs.find((j) => j.toolCallId === toolCallId) ?? null;
+	const figure = useContext(FiguresAtDispatchContext).get(toolCallId);
 	const label = kind === "plugin" ? job?.plugin?.label || job?.plugin?.toolName || KIND_LABEL.plugin : KIND_LABEL[kind];
 
 	if (!job || job.status === "running") {
@@ -46,6 +52,9 @@ export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: J
 	}
 	if (isProviderKeyRefusal(job.error)) {
 		return <DispatchRefusedCard label={label} line="needs a provider key" button="Add a key" />;
+	}
+	if (kind === "visual" && hasFigure(job)) {
+		return <VisualOutputCard output={job.result} messageId={figure?.messageId} initialInverted={figure?.inverted ?? false} />;
 	}
 	const failed = job.status === "error";
 	return (

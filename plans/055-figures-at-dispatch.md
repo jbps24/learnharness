@@ -18,6 +18,8 @@ Form: light
 
 Why light: small UI change, no persisted data, nothing model-facing.
 
+Result: GREEN 2026-12-10 (light ladder, run build-review/20261210-100900-055-part-1, 21m). Figure card moved to components/artifacts/visual-output-card.tsx (no import cycle); map + context in components/figures-at-dispatch-context.ts; tests in tests/figures-at-dispatch.test.tsx. Built and installed (after_plan). Not yet checked in the app.
+
 Behavior:
 1. **Dispatch card.** For `kind === "visual"`, when the matching job (by `toolCallId`, from `JobsContext`) has `status === "done"` and `result.svg` is a non-empty string, `DispatchCard` renders `VisualOutputCard` with `output={job.result}` in place of the "Figure agent finished" one-liner. In every other case it behaves as today: running (activity card), error ("failed" line), refused, done without a usable svg ("finished" line). Other job kinds are unchanged.
 2. **Steer card, no second copy.** For a `visual` steer, `SubagentSteerCard` renders nothing when its figure is already shown at the dispatch card. This applies only when the steer's result succeeded (non-empty svg). Failure steers keep today's failure card. Otherwise, for example when the job record is missing (legacy) or the dispatch message is not drawn (drawn history cut between the dispatch and the steer), the steer card renders the figure as today, so a figure is never lost.
