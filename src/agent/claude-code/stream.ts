@@ -397,7 +397,7 @@ class ClaudeTurn {
 						if (block.name === SEND_TO_USER_TOOL) this.rejectedSendToUser = true;
 						return;
 					}
-					this.fail("claude CLI emitted an unsupported native tool call", "error");
+					this.fail(`claude CLI emitted an unsupported native tool call: ${block.name}`, "error");
 					return;
 				}
 				this.toolBlocks.set(index, { type: "toolCall", id: block.id, name: toolNameFromMcp(block.name), arguments: {} });

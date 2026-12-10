@@ -58,6 +58,8 @@ export interface JobRecord {
 	 * until the runner's capture lands — renderers show "—", never zero. */
 	usage?: JobUsage;
 	plugin?: PluginJobMetadata;
+	/** The learner's display choice for a figure (visual jobs only). Absent means never toggled. */
+	ui?: { inverted: boolean };
 }
 
 /** Accumulated model usage for one worker run: token totals plus a call
@@ -166,7 +168,8 @@ export function accumulateJobUsage(
  *     sourced briefs) — tracking a live activity line in the job record.
  *     ONE central client poll of GET /api/jobs?chatId=… (in Chat) drives every
  *     job surface: the transcript dispatch cards (live activity by
- *     toolCallId, quiet one-liner after worker completion), the sub-agents sidebar
+ *     toolCallId, quiet one-liner after worker completion; a finished figure
+ *     renders there instead of in its steer card), the sub-agents sidebar
  *     panel, and the single re-sync when a job settles.
  *
  *  3. Dispatch saves input on the job before spawn. On completion the
