@@ -58,6 +58,8 @@ export interface JobRecord {
 	 * until the runner's capture lands — renderers show "—", never zero. */
 	usage?: JobUsage;
 	plugin?: PluginJobMetadata;
+	/** The learner's display choice for a figure (visual jobs only). Absent means never toggled. */
+	ui?: { inverted: boolean };
 }
 
 /** Accumulated model usage for one worker run: token totals plus a call

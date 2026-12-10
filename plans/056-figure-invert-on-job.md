@@ -16,6 +16,8 @@ Form: full
 
 Why full: a new persisted field on the job record and a new write path in a route.
 
+Result: GREEN 2026-12-10 (full ladder, run build-review/20261210-104728-056-part-1, 32m). Tests in tests/artifact-ui-job.test.ts and tests/figure-invert-job.test.tsx; the plan 055 tests were updated for the dropped `messageId`. Built; install waited because the app was running. Not yet checked in the app.
+
 Rules:
 1. **Data.** `JobRecord` ([src/core/contracts/jobs.ts](src/core/contracts/jobs.ts)) gets an optional `ui?: { inverted: boolean }`, documented as the learner's display choice for a figure (visual jobs only). Absent means never toggled. `JobPatch` already admits it (`Partial<Omit<JobRecord, …>>` in [src/core/ports.ts](src/core/ports.ts)).
 2. **Write route.** [app/api/chats/[id]/artifact-ui/route.ts](app/api/chats/[id]/artifact-ui/route.ts) accepts a second input shape, `{ input: { jobId: string, inverted: boolean } }`, beside today's `{ messageId, inverted }`:

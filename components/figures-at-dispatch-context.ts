@@ -3,10 +3,11 @@
 import { createContext } from "react";
 import { isSubagentFailure, type JobRecord, type LhViewMessage, type LhViewPart, type SubagentArtifactData, type VisualResult } from "@/src/core";
 
-/** One figure the dispatch card shows. `messageId` is the steer record that
- *  holds the invert switch; it is absent until the steer is in the transcript. */
+/** One figure the dispatch card shows. `jobId` is the job record the invert
+ *  switch saves on; `inverted` is its initial state: `job.ui`, else the
+ *  steer's `details.ui`, else false. */
 export interface FigureAtDispatch {
-	messageId?: string;
+	jobId: string;
 	inverted: boolean;
 }
 
@@ -32,12 +33,9 @@ export function buildFiguresAtDispatch(
 			if (part.type !== "tool-visual" || part.state !== "output-available" || !isDrawn(part)) continue;
 			const job = jobs.find((j) => j.toolCallId === part.toolCallId);
 			if (!job || !hasFigure(job)) continue;
-			const steerId = `steer_${job.id}`;
-			const artifact = byId.get(steerId)?.parts.find((p) => p.type === "data-subagent-artifact");
+			const artifact = byId.get(`steer_${job.id}`)?.parts.find((p) => p.type === "data-subagent-artifact");
 			const data = artifact?.data as SubagentArtifactData | undefined;
-			figures.set(job.toolCallId, data
-				? { messageId: steerId, inverted: data.ui?.inverted ?? false }
-				: { inverted: false });
+			figures.set(job.toolCallId, { jobId: job.id, inverted: job.ui?.inverted ?? data?.ui?.inverted ?? false });
 		}
 	}
 	return figures;

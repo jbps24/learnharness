@@ -28,10 +28,12 @@ export function svgNaturalWidth(svg: string): number | null {
 /** The figure itself — exported: the dispatch card and the steer card render it. */
 export function VisualOutputCard({
 	output,
+	jobId,
 	messageId,
 	initialInverted = false,
 }: {
 	output: unknown;
+	jobId?: string;
 	messageId?: string;
 	initialInverted?: boolean;
 }) {
@@ -41,18 +43,20 @@ export function VisualOutputCard({
 	const overlay = useSessionMermaid();
 	const actions = useContext(ChatActionsContext);
 	// Brightness inversion (owner, 2026-10-07): the switch state PERSISTS on
-	// the steer record (details.ui.inverted) — seeded here, written through
-	// the silent artifact-ui route on toggle; without a chat page (tests,
+	// the job record (ui.inverted), or for a figure with no job record on the
+	// steer record (details.ui.inverted) — seeded here, written through the
+	// silent artifact-ui route on toggle; without a chat page (tests,
 	// previews) it stays local-only. The toggled state also feeds the
 	// fullscreen overlay (openFigure).
 	const [inverted, setInverted] = useState(initialInverted);
 	const toggleInverted = (next: boolean) => {
 		setInverted(next);
-		if (!actions?.chatId || !messageId) return;
+		const target = jobId ? { jobId } : messageId ? { messageId } : null;
+		if (!actions?.chatId || !target) return;
 		void fetch(`/api/chats/${actions.chatId}/artifact-ui`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ input: { messageId, inverted: next } }),
+			body: JSON.stringify({ input: { ...target, inverted: next } }),
 		}).catch(() => {});
 	};
 	const natural = result && typeof result.svg === "string" ? svgNaturalWidth(result.svg) : null;

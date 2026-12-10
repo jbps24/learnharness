@@ -114,15 +114,15 @@ describe("buildFiguresAtDispatch", () => {
 
 		const result = buildFiguresAtDispatch(messages, jobs, () => true);
 
-		// The steer has not landed: no messageId (the property is optional, so absent or undefined).
+		// The steer has not landed: the entry still carries the job (plan 056).
 		assert.ok(result.has("call-1"));
-		assert.equal(result.get("call-1")!.messageId, undefined);
+		assert.equal(result.get("call-1")!.jobId, "job-1");
 		assert.equal(result.get("call-1")!.inverted, false);
 		assert.equal(result.size, 1);
 	});
 
-	// plan 055 part 1: picks up steer_<job.id> and ui.inverted when the steer is present
-	it("picks up steer messageId and ui.inverted when the steer message is present", () => {
+	// plan 055 part 1, plan 056 part 1: picks up the steer's ui.inverted when the steer is present
+	it("picks up the steer's ui.inverted when the steer message is present", () => {
 		const messages = [
 			makeVisualAssistantMessage("msg-1", "call-1"),
 			makeVisualSteerMessage("job-1", "call-1", SAMPLE_SVG, true),
@@ -136,8 +136,8 @@ describe("buildFiguresAtDispatch", () => {
 
 		const result = buildFiguresAtDispatch(messages, jobs, () => true);
 
-		assert.deepEqual(result.get("call-1"), { messageId: "steer_job-1", inverted: true });
-		assert.deepEqual(result.get("call-2"), { messageId: "steer_job-2", inverted: false });
+		assert.deepEqual(result.get("call-1"), { jobId: "job-1", inverted: true });
+		assert.deepEqual(result.get("call-2"), { jobId: "job-2", inverted: false });
 	});
 
 	// plan 055 part 1: map builder includes only drawn visual parts
@@ -383,7 +383,7 @@ describe("SubagentSteerCard visual deduplication", () => {
 	it("renders nothing for a succeeded visual steer when toolCallId is in FiguresAtDispatchContext", async () => {
 		const { dom, root, cleanup } = setupDom();
 		cleanupDom = cleanup;
-		const map = new Map<string, FigureAtDispatch>([["call-1", { messageId: "steer_job-1", inverted: false }]]);
+		const map = new Map<string, FigureAtDispatch>([["call-1", { jobId: "job-1", inverted: false }]]);
 		const steer = makeVisualSteerMessage("job-1", "call-1", SAMPLE_SVG);
 
 		await act(async () => {
@@ -419,7 +419,7 @@ describe("SubagentSteerCard visual deduplication", () => {
 	it("renders the failure card for a failed visual steer even when toolCallId is in FiguresAtDispatchContext", async () => {
 		const { dom, root, cleanup } = setupDom();
 		cleanupDom = cleanup;
-		const map = new Map<string, FigureAtDispatch>([["call-1", { messageId: "steer_job-1", inverted: false }]]);
+		const map = new Map<string, FigureAtDispatch>([["call-1", { jobId: "job-1", inverted: false }]]);
 		const steer = makeVisualSteerMessage("job-1", "call-1", "");
 
 		await act(async () => {
@@ -444,14 +444,14 @@ describe("DispatchCard figure brightness inversion", () => {
 		}
 	});
 
-	// plan 055 part 1: with a steer messageId in the map, toggling POSTs to artifact-ui with messageId steer_<jobId>
-	it("seeds initialInverted from FiguresAtDispatchContext and POSTs to artifact-ui with steer messageId on toggle", async (t) => {
+	// plan 056 part 1: toggling at the dispatch card POSTs to artifact-ui with the jobId
+	it("seeds initialInverted from FiguresAtDispatchContext and POSTs to artifact-ui with the jobId on toggle", async (t) => {
 		const { dom, root, cleanup } = setupDom();
 		cleanupDom = cleanup;
 		const fetchMock = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 204 }));
 
 		const job = makeJob({ id: "job-1", toolCallId: "call-1", status: "done", result: { svg: SAMPLE_SVG } });
-		const map = new Map<string, FigureAtDispatch>([["call-1", { messageId: "steer_job-1", inverted: true }]]);
+		const map = new Map<string, FigureAtDispatch>([["call-1", { jobId: "job-1", inverted: true }]]);
 		const actions = {
 			chatId: "chat-1",
 			syncFromServer: async () => {},
@@ -484,33 +484,25 @@ describe("DispatchCard figure brightness inversion", () => {
 		const [url, init] = fetchMock.mock.calls[0]!.arguments as [string, RequestInit];
 		assert.equal(url, "/api/chats/chat-1/artifact-ui");
 		assert.equal(init.method, "POST");
-		assert.deepEqual(JSON.parse(init.body as string), { input: { messageId: "steer_job-1", inverted: false } });
+		assert.deepEqual(JSON.parse(init.body as string), { input: { jobId: "job-1", inverted: false } });
 	});
 
-	// plan 055 part 1: without a steer messageId in the map, toggling stays local and makes no fetch
-	it("toggles locally without fetching when no steer messageId is in FiguresAtDispatchContext", async (t) => {
+	// plan 056 part 1: without a chat page, toggling stays local and makes no fetch
+	it("toggles locally without fetching when there is no chat page", async (t) => {
 		const { dom, root, cleanup } = setupDom();
 		cleanupDom = cleanup;
 		const fetchMock = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 204 }));
 
 		const job = makeJob({ id: "job-1", toolCallId: "call-1", status: "done", result: { svg: SAMPLE_SVG } });
-		const map = new Map<string, FigureAtDispatch>([["call-1", { inverted: false }]]);
-		const actions = {
-			chatId: "chat-1",
-			syncFromServer: async () => {},
-			sendText: () => {},
-			openSetup: () => {},
-		};
+		const map = new Map<string, FigureAtDispatch>([["call-1", { jobId: "job-1", inverted: false }]]);
 
 		await act(async () => {
 			root.render(
-				<ChatActionsContext.Provider value={actions}>
-					<JobsContext.Provider value={[job]}>
-						<FiguresAtDispatchContext.Provider value={map}>
-							<DispatchCard toolCallId="call-1" kind="visual" />
-						</FiguresAtDispatchContext.Provider>
-					</JobsContext.Provider>
-				</ChatActionsContext.Provider>,
+				<JobsContext.Provider value={[job]}>
+					<FiguresAtDispatchContext.Provider value={map}>
+						<DispatchCard toolCallId="call-1" kind="visual" />
+					</FiguresAtDispatchContext.Provider>
+				</JobsContext.Provider>,
 			);
 		});
 

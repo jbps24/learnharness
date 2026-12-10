@@ -3,6 +3,7 @@
 import { useContext } from "react";
 import { CircleX } from "lucide-react";
 import { FiguresAtDispatchContext } from "@/components/figures-at-dispatch-context";
+import { JobsContext } from "@/components/jobs-context";
 import type { PdfResult, ResearchResult, SubagentArtifactData } from "@/src/core";
 import type { LhViewMessage, PluginBackgroundResult, SubagentResultMeta } from "@/src/core";
 import { isSubagentFailure } from "@/src/core";
@@ -34,6 +35,7 @@ import { WorkerResultDetails } from "@/components/artifacts/worker-result-presen
  */
 export function SubagentSteerCard({ message }: { message: LhViewMessage }) {
 	const figuresAtDispatch = useContext(FiguresAtDispatchContext);
+	const jobs = useContext(JobsContext);
 	const artifactPart = message.parts.find((p) => p.type === "data-subagent-artifact");
 	const data = artifactPart?.data as SubagentArtifactData | undefined;
 	// The abort steer (2026-09 dock semantics): its message-type part is
@@ -80,7 +82,18 @@ export function SubagentSteerCard({ message }: { message: LhViewMessage }) {
 		case "visual": {
 			const toolCallId = (message.metadata as { subagentResult?: SubagentResultMeta } | undefined)?.subagentResult?.toolCallId;
 			if (toolCallId && figuresAtDispatch.has(toolCallId) && !isSubagentFailure("visual", data.result)) return null;
-			return <VisualOutputCard output={data.result} messageId={message.id} initialInverted={data.ui?.inverted ?? false} />;
+			const job = jobs.find((j) => j.toolCallId === toolCallId);
+			// The jobs feed loads after mount: the key re-seeds the switch from
+			// the job record once it arrives.
+			return (
+				<VisualOutputCard
+					key={job?.id ?? message.id}
+					output={data.result}
+					jobId={job?.id}
+					messageId={message.id}
+					initialInverted={job?.ui?.inverted ?? data.ui?.inverted ?? false}
+				/>
+			);
 		}
 	}
 }

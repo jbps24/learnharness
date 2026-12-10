@@ -54,7 +54,7 @@ export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: J
 		return <DispatchRefusedCard label={label} line="needs a provider key" button="Add a key" />;
 	}
 	if (kind === "visual" && hasFigure(job)) {
-		return <VisualOutputCard output={job.result} messageId={figure?.messageId} initialInverted={figure?.inverted ?? false} />;
+		return <VisualOutputCard output={job.result} jobId={job.id} initialInverted={figure?.inverted ?? job.ui?.inverted ?? false} />;
 	}
 	const failed = job.status === "error";
 	return (
