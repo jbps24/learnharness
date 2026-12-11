@@ -481,7 +481,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 				}
 				jobStore.updateJob(jobId, { activity: pdf ? "finding figure" : image ? "annotating image" : "drawing figure" });
 				result = await runVisualMaker(
-					{ brief, image, pdf },
+					{ brief, image, pdf, plain: pdfInput?.plain === true },
 					{
 						engine: model,
 						abortSignal: loop.abortSignal,
