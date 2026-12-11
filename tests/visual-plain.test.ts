@@ -511,3 +511,83 @@ describe("visual-maker plain mode multiple deliver calls", () => {
 		assert.equal(result.image?.snapshotId, "crop-snap-1");
 	});
 });
+
+describe("crop_page wording in plain vs annotation mode", () => {
+	// issue X-0: plain mode uses plain crop_page description, plain crop result, and plain superseded-crop wording
+	it("plain mode crop_page description, result, and superseded result omit annotate/SVG wording", async () => {
+		const { engine, contexts } = capturingFauxEngine([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("crop_page", { x: 0, y: 0, width: 50, height: 50 }, { id: "c1" }),
+					fauxToolCall("crop_page", { x: 10, y: 20, width: 100, height: 80 }, { id: "c2" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxToolCall("deliver", { notes: "Shows the picture." }, { id: "d1" })], { stopReason: "toolUse" }),
+		]);
+
+		await runVisualMaker(
+			{ brief: "picture", pdf: fakePdfSource({ cropWidth: 320, cropHeight: 180 }), plain: true },
+			{ engine, headless: fakeHeadless },
+		);
+
+		const cropTool = toolsFromContext(contexts[0]).find((t) => t.name === "crop_page")!;
+		assert.equal(
+			cropTool.description,
+			"Crop the PDF page to the picture. x, y, width and height are a box in the pixels of the page image you were shown (origin top-left). The crop is re-rendered sharp from the PDF and shown back to you. If you request multiple crops in one reply, only the last successful crop is shown and used.",
+		);
+
+		const results = toolResultsFromContext(contexts[1]);
+		assert.equal(results.length, 2);
+		assert.equal(results[0]!.text, "Cropped: 320×180 px — superseded by a later successful crop in this reply. This preview is not shown.");
+		assert.equal(
+			results[1]!.text,
+			"Cropped: 320×180 px — the crop follows in the next message. Look at it; when it holds the whole picture, call deliver.",
+		);
+	});
+
+	// issue X-0: annotation mode keeps the existing crop_page description, crop result, and superseded-crop wording
+	it("annotation mode keeps existing crop_page description and tool results unchanged", async () => {
+		const pageSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><image href="${LEARNER_IMAGE_HREF}" x="0" y="0" width="800" height="600"/></svg>`;
+		const cropSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="160" viewBox="0 0 200 160"><image href="${LEARNER_IMAGE_HREF}" x="0" y="0" width="200" height="160"/></svg>`;
+		const { engine, contexts } = capturingFauxEngine([
+			fauxAssistantMessage([fauxToolCall("write_svg", { svg: pageSvg }, { id: "w1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage(
+				[
+					fauxToolCall("crop_page", { x: 0, y: 0, width: 50, height: 50 }, { id: "c1" }),
+					fauxToolCall("crop_page", { x: 10, y: 20, width: 100, height: 80 }, { id: "c2" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxToolCall("write_svg", { svg: cropSvg }, { id: "w2" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("crop_page", { x: 15, y: 25, width: 100, height: 80 }, { id: "c3" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("done")]),
+		]);
+
+		await runVisualMaker(
+			{ brief: "figure", pdf: fakePdfSource({ pageWidth: 800, pageHeight: 600, cropWidth: 200, cropHeight: 160 }) },
+			{ engine, headless: fakeHeadless },
+		);
+
+		const cropTool = toolsFromContext(contexts[0]).find((t) => t.name === "crop_page")!;
+		assert.equal(
+			cropTool.description,
+			"Crop the PDF page to the figure. x, y, width and height are a box in the pixels of the page image you were shown (origin top-left). The crop is re-rendered sharp from the PDF and becomes the picture you annotate. If you request multiple crops in one reply, only the last successful crop is shown and used. A successful crop discards any SVG written so far.",
+		);
+
+		const results = toolResultsFromContext(contexts[4]);
+		assert.equal(results.length, 5);
+		assert.equal(
+			results[1]!.text,
+			"Cropped: 200×160 px — superseded by a later successful crop in this reply. This preview is not shown; do not annotate it. This crop discarded the SVG that preceded it.",
+		);
+		assert.equal(
+			results[2]!.text,
+			`Cropped: 200×160 px — the crop follows in the next message. It is now the picture you annotate: place it with <image href="${LEARNER_IMAGE_HREF}" … width="200" height="160"/>.`,
+		);
+		assert.equal(
+			results[4]!.text,
+			`Cropped: 200×160 px — the crop follows in the next message. It is now the picture you annotate: place it with <image href="${LEARNER_IMAGE_HREF}" … width="200" height="160"/>. Your earlier SVG was discarded; write_svg again.`,
+		);
+	});
+});

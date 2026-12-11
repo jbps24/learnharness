@@ -179,11 +179,14 @@ export function createVisualTools(mode: { pdf?: boolean; plain?: boolean } = {})
 			? {
 					crop_page: {
 						name: "crop_page",
-						description:
-							"Crop the PDF page to the figure. x, y, width and height are a box in the pixels of the page image you were shown " +
-							"(origin top-left). The crop is re-rendered sharp from the PDF and becomes the picture you annotate. " +
-							"If you request multiple crops in one reply, only the last successful crop is shown and used. " +
-							"A successful crop discards any SVG written so far.",
+						description: mode.plain
+							? "Crop the PDF page to the picture. x, y, width and height are a box in the pixels of the page image you were shown " +
+								"(origin top-left). The crop is re-rendered sharp from the PDF and shown back to you. " +
+								"If you request multiple crops in one reply, only the last successful crop is shown and used."
+							: "Crop the PDF page to the figure. x, y, width and height are a box in the pixels of the page image you were shown " +
+								"(origin top-left). The crop is re-rendered sharp from the PDF and becomes the picture you annotate. " +
+								"If you request multiple crops in one reply, only the last successful crop is shown and used. " +
+								"A successful crop discards any SVG written so far.",
 						parameters: Type.Object({
 							x: Type.Number({ description: "Left edge, in page-image pixels." }),
 							y: Type.Number({ description: "Top edge, in page-image pixels." }),
@@ -505,8 +508,10 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 							toolResults[resultIndex] = toolText(
 								prior.toolCallId,
 								prior.toolName,
-								`Cropped: ${width}×${height} px — superseded by a later successful crop in this reply. This preview is not shown; do not annotate it.` +
-									(discardedSvg ? " This crop discarded the SVG that preceded it." : ""),
+								plain
+									? `Cropped: ${width}×${height} px — superseded by a later successful crop in this reply. This preview is not shown.`
+									: `Cropped: ${width}×${height} px — superseded by a later successful crop in this reply. This preview is not shown; do not annotate it.` +
+											(discardedSvg ? " This crop discarded the SVG that preceded it." : ""),
 							);
 						}
 						cropImage = { image: shown, width: cropped.width, height: cropped.height, resultIndex: toolResults.length, discardedSvg: discarded };
@@ -515,8 +520,10 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 							toolText(
 								call.id,
 								call.name,
-								`Cropped: ${cropped.width}×${cropped.height} px — the crop follows in the next message. It is now the picture you annotate: place it with <image href="${LEARNER_IMAGE_HREF}" … width="${cropped.width}" height="${cropped.height}"/>.` +
-									(discarded ? " Your earlier SVG was discarded; write_svg again." : ""),
+								plain
+									? `Cropped: ${cropped.width}×${cropped.height} px — the crop follows in the next message. Look at it; when it holds the whole picture, call deliver.`
+									: `Cropped: ${cropped.width}×${cropped.height} px — the crop follows in the next message. It is now the picture you annotate: place it with <image href="${LEARNER_IMAGE_HREF}" … width="${cropped.width}" height="${cropped.height}"/>.` +
+											(discarded ? " Your earlier SVG was discarded; write_svg again." : ""),
 							),
 						);
 					} catch (err) {

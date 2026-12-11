@@ -21,7 +21,7 @@ Form: full
 
 Why full: new input field, new maker mode with its own finish rules, new result field read by the delivery text.
 
-Result: GREEN 2026-12-11 (full ladder, run build-review/20261211-110338-057-part-1, 22m). Tests in tests/visual-plain.test.ts. Open: plain mode still showed today's crop_page wording (annotate / place with <image>); sent back through `ladder run --issue`.
+Result: GREEN 2026-12-11 (full ladder, run build-review/20261211-110338-057-part-1, 22m). Tests in tests/visual-plain.test.ts. Open: plain mode still showed today's crop_page wording (annotate / place with <image>); fixed by `ladder run --issue` (run build-review/20261211-114709-057-part-1, GREEN).
 
 Rules:
 1. **Input.** `VisualToolInput.pdf` ([src/core/contracts/jobs.ts](src/core/contracts/jobs.ts)) gets `plain?: boolean`. `visualInputSchema.pdf` ([src/agent/tools/jobs.ts](src/agent/tools/jobs.ts)) gets `plain: Type.Optional(Type.Boolean({ description: PLAIN_DESCRIPTION }))` with the text from Part 2, rule 2. Absent or false means today's behavior.
