@@ -1,4 +1,4 @@
-import { Type, type Static } from "typebox";
+import { Type, type Static, type TSchema } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { serverExecute } from "../tool-execute.ts";
 import type { JobRecord } from "../../core/contracts.ts";
@@ -52,6 +52,14 @@ export const demoInputSchema = Type.Object({
 	}),
 });
 
+const PLAIN_DESCRIPTION =
+	"Show the picture unmarked, cut out of the page, for a question about the picture itself. The brief names the picture and any text the crop must leave out.";
+
+/** Surface runtime `description` on optional TypeBox schemas whose TS type omits it. */
+function withDescription<T extends TSchema>(schema: T): T & { description: string } {
+	return schema as T & { description: string };
+}
+
 export const visualInputSchema = Type.Object({
 	brief: Type.String({
 		description:
@@ -66,17 +74,20 @@ export const visualInputSchema = Type.Object({
 				"instead of drawing from scratch.",
 		}),
 	),
-	pdf: Type.Optional(
-		Type.Object(
-			{
-				path: Type.String({ minLength: 1, description: "Path to the learner's PDF (relative or absolute), exactly as they gave it." }),
-				page: Type.Integer({ minimum: 1, description: "The 1-based page that holds the figure." }),
-			},
-			{
-				description:
-					"A figure on one page of the learner's PDF (lecture slides, a textbook chapter) to annotate — the maker crops it from " +
-					"that page and draws on the crop. Never together with image.",
-			},
+	pdf: withDescription(
+		Type.Optional(
+			Type.Object(
+				{
+					path: Type.String({ minLength: 1, description: "Path to the learner's PDF (relative or absolute), exactly as they gave it." }),
+					page: Type.Integer({ minimum: 1, description: "The 1-based page that holds the figure." }),
+					plain: withDescription(Type.Optional(Type.Boolean({ description: PLAIN_DESCRIPTION }))),
+				},
+				{
+					description:
+						"A figure on one page of the learner's PDF (lecture slides, a textbook chapter): the maker crops it from that page " +
+						"and draws on the crop, or with plain shows the crop unmarked. Never together with image.",
+				},
+			),
 		),
 	),
 });
@@ -143,6 +154,8 @@ const VISUAL_DESCRIPTION =
 	"Pass `image` (a learner image file) to have the maker annotate that picture — arrows, outlines, labels — instead. " +
 	"Pass `pdf` ({ path, page }) to annotate a figure on one page of a learner's PDF: the maker crops it from that page itself; " +
 	"name the exact page and describe the figure in the brief so the maker can find it. " +
+	"Add `plain: true` to `pdf` to show the picture as it is, with no marks, as the basis of a question about it; " +
+	"the brief then names the picture and any text near it (a caption, a title) the crop must leave out because it would give the answer away. " +
 	"Local image and PDF paths follow File access settings; use ls to discover allowed folders. " +
 	"The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the verified figure arrives later " +
 	"as a new message.";
@@ -161,7 +174,7 @@ const PDF_DESCRIPTION =
  * Research remains available without a search-provider key; the role's
  * existing user-toggle filtering still applies outside this registry.
  */
-export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
+export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> & Record<"research" | "demo" | "visual" | "pdf", AgentTool<any>> {
 	return {
 		research: {
 			name: "research",

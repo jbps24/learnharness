@@ -45,6 +45,9 @@ import { getHeadless, type HeadlessApi } from "./headless.ts";
  * PDF MODE: with a PDF page the maker first sees the whole page, crops the
  * figure the brief names with crop_page (re-rendered from the PDF, then
  * shown back), and annotates the crop exactly as in image mode.
+ *
+ * PLAIN MODE (PDF only): the maker only crops, then calls deliver; the loop
+ * builds the SVG around the unmarked crop itself.
  */
 
 export interface VisualMakerInput {
@@ -53,6 +56,8 @@ export interface VisualMakerInput {
 	image?: LearnerImage;
 	/** A page of the learner's PDF to crop a figure from and annotate. */
 	pdf?: PdfFigureSource;
+	/** Deliver the cropped PDF picture unmarked instead of annotating it. */
+	plain?: boolean;
 }
 
 /** The placeholder href the model gives the learner's picture. */
@@ -148,11 +153,28 @@ const PDF_INSTRUCTIONS = `FINDING THE FIGURE ON A PDF PAGE — the picture you w
 - If the figure the brief names is not on this page, write no SVG: finish with notes saying so and what
   the page shows instead.`;
 
+const PLAIN_INSTRUCTIONS = `CUTTING A PICTURE OUT OF A PDF PAGE: the image you were given is one whole page of the learner's PDF.
+The teacher wants one picture from it shown to the learner as it is, with no marks: the learner will
+be asked a question about it.
+
+- Find the picture the brief names on the page. Then call crop_page with a box, in the page image's
+  pixels, that holds the whole picture with a small margin.
+- Look at the crop that comes back. If any of the picture is cut off, or the box holds more than the
+  picture, call crop_page again with a corrected box, always measured on the original page image.
+- If the brief names text to leave out (a caption, a title, a name, a date), keep it out of the box.
+  If you cannot keep it out without cutting into the picture, keep the whole picture and say in your
+  notes which of that text is still visible.
+- If the picture fills the page, crop the whole page.
+- When the crop is right, call deliver with your notes. Never describe the picture's answer to the
+  question beyond what the brief asked for.
+- If the picture the brief names is not on this page, do not deliver: reply with a short message
+  saying so and what the page shows instead.`;
+
 /** The wire declarations (pi-ai Tool, TypeBox parameters): this loop owns
  *  execution itself — write/edit dispatch inline below, render feeds the
  *  image-in-the-loop message — so the declarations carry no execute. */
-export function createVisualTools(mode: { pdf?: boolean } = {}): Record<string, Tool> {
-	return {
+export function createVisualTools(mode: { pdf?: boolean; plain?: boolean } = {}): Record<string, Tool> {
+	const tools: Record<string, Tool> = {
 		...(mode.pdf
 			? {
 					crop_page: {
@@ -193,6 +215,18 @@ export function createVisualTools(mode: { pdf?: boolean } = {}): Record<string, 
 			parameters: Type.Object({}),
 		},
 	};
+	if (!mode.plain) return tools;
+	return {
+		crop_page: tools.crop_page!,
+		deliver: {
+			name: "deliver",
+			description:
+				"Deliver your current crop to the lesson, unmarked. Call it only after you have looked at the crop and it holds the whole picture the brief names. notes: 1-2 sentences for the teacher: what the picture shows, and any text the brief asked you to leave out that is still visible.",
+			parameters: Type.Object({
+				notes: Type.String({ description: "1-2 sentences of notes for the teacher." }),
+			}),
+		},
+	};
 }
 
 const LOOK_MESSAGE =
@@ -206,6 +240,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	const headless = opts.headless ?? getHeadless();
 	const brief = input.brief.trim() || "(no brief)";
 	const pdf = input.pdf;
+	const plain = Boolean(pdf) && input.plain === true;
 	const maxIterations = opts.maxIterations;
 
 	const reason = headless.unavailableReason();
@@ -213,7 +248,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 		return { svg: "", notes: `FAILED: ${reason}` };
 	}
 
-	const tools = createVisualTools({ pdf: Boolean(pdf) });
+	const tools = createVisualTools({ pdf: Boolean(pdf), plain });
 	const toolDeclarations = Object.values(tools);
 	const engine = opts.engine ?? piEngineFor("visualMaker");
 	// BYOK (owner, 2026-09-22): the level rides the injected engine — no
@@ -223,12 +258,14 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	const capture = createBackgroundCapture({ role: "visualMaker", runId: sessionId, sourceId: opts.chatId });
 	/** The picture being annotated; in PDF mode crop_page replaces it. */
 	let learnerImage: LearnerImage | PdfFigureImage | undefined = input.image ?? pdf?.pageImage;
-	const systemPrompt = pdf
-		? `${INSTRUCTIONS}\n\n${IMAGE_INSTRUCTIONS}\n\n${PDF_INSTRUCTIONS}`
-		: learnerImage
-			? `${INSTRUCTIONS}\n\n${IMAGE_INSTRUCTIONS}`
-			: INSTRUCTIONS;
-	const prompt = [
+	const systemPrompt = plain
+		? PLAIN_INSTRUCTIONS
+		: pdf
+			? `${INSTRUCTIONS}\n\n${IMAGE_INSTRUCTIONS}\n\n${PDF_INSTRUCTIONS}`
+			: learnerImage
+				? `${INSTRUCTIONS}\n\n${IMAGE_INSTRUCTIONS}`
+				: INSTRUCTIONS;
+	const annotationPrompt = [
 		pdf
 			? "Brief for ONE annotated figure from the learner's PDF (from the teacher, verbatim — it is everything you know):"
 			: learnerImage
@@ -246,7 +283,17 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 					]
 				: []),
 		"Author the SVG, render it, look at it, iterate until correct, then finish with your notes.",
-	].join("\n");
+	];
+	const prompt = (
+		plain && pdf
+			? [
+					"Brief for ONE picture to cut out of the learner's PDF, unmarked (from the teacher, verbatim: it is everything you know):",
+					brief,
+					"",
+					`Page ${pdf.page} of the learner's PDF follows: ${pdf.pageImage.width}×${pdf.pageImage.height} px. Find the picture the brief names, then crop_page to it.`,
+				]
+			: annotationPrompt
+	).join("\n");
 
 	let messages: Message[] = [{ role: "user", content: prompt, timestamp: Date.now() }];
 	if (learnerImage) {
@@ -278,6 +325,8 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	/** The svg shown in the most recent render (null = never rendered). */
 	let renderedSvg: string | null = null;
 	let finalText = "";
+	/** The last successful crop (plain mode delivers it). */
+	let currentCrop: PdfFigureImage | undefined;
 	let captureError: unknown;
 	const requests = createWorkerRequestScope(engine.streamFn, opts.abortSignal);
 	const streamEngine = { ...engine, streamFn: backgroundCaptureStream(requests.streamFn, capture) };
@@ -308,6 +357,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 					.map((c) => c.text)
 					.join("")
 					.trim();
+				if (plain) return { svg: "", notes: `FAILED: ${finalText || "the maker delivered no picture"}` };
 				// Doctrine gate: never deliver an unlooked SVG. If the current SVG
 				// changed since its last render (or was never rendered), show it now
 				// and make the model look before accepting the finish.
@@ -349,8 +399,18 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 				resultIndex: number;
 				discardedSvg: boolean;
 			} | null = null;
+			/** Plain mode: deliver calls, settled after the whole reply so a crop
+			 *  later in the same reply still counts. */
+			const deliveries: { call: (typeof toolCalls)[number]; resultIndex: number }[] = [];
 			for (const call of toolCalls) {
-				if (call.name === "write_svg") {
+				if (plain && call.name !== "crop_page") {
+					if (call.name === "deliver") {
+						deliveries.push({ call, resultIndex: toolResults.length });
+						toolResults.push(toolText(call.id, call.name, "ERROR: nothing to deliver: call crop_page first."));
+					} else {
+						toolResults.push(toolText(call.id, call.name, `ERROR: unknown tool "${call.name}". Use crop_page or deliver.`));
+					}
+				} else if (call.name === "write_svg") {
 					const svg = (call.arguments as { svg?: unknown }).svg;
 					if (typeof svg !== "string" || !svg.includes("<svg")) {
 						toolResults.push(toolText(call.id, call.name, "ERROR: expected a complete <svg>…</svg> document in the `svg` field."));
@@ -435,6 +495,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 						if (!shown.ok) throw new Error(shown.message);
 						const discarded = currentSvg !== null;
 						learnerImage = cropped;
+						currentCrop = cropped;
 						currentSvg = null;
 						renderedSvg = null;
 						renderImage = null; // a render from earlier in this batch shows a discarded SVG
@@ -468,8 +529,19 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 					toolResults.push(toolText(call.id, call.name, `ERROR: unknown tool "${call.name}". Use ${known}.`));
 				}
 			}
+			let delivered: VisualResult | undefined;
+			for (const { call, resultIndex } of deliveries) {
+				if (cropImage) {
+					toolResults[resultIndex] = toolText(call.id, call.name, "ERROR: look at the crop first: it follows in the next message; call deliver after.");
+				} else if (currentCrop && !delivered) {
+					const notes = (call.arguments as { notes?: unknown }).notes;
+					delivered = finishPlain(currentCrop, typeof notes === "string" ? notes : "");
+					toolResults[resultIndex] = toolText(call.id, call.name, "Delivered.");
+				}
+			}
 			// Message order: assistant tool-calls → tool results → render image.
 			for (const result of toolResults) capture?.toolResult(result);
+			if (delivered) return delivered;
 			messages = [...messages, ...toolResults];
 			if (cropImage) {
 				messages = [
@@ -507,11 +579,23 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 		capture?.finish(captureError);
 	}
 
+	if (plain) return { svg: "", notes: `FAILED: iteration limit (${maxIterations}) reached without a delivered picture.` };
+
 	// Iteration limit: deliver the last written SVG only if it was looked at.
 	if (currentSvg && renderedSvg === currentSvg) {
 		return finish(currentSvg, finalText || "Iteration limit reached — delivering the last verified SVG.", learnerImage);
 	}
 	return { svg: "", notes: `FAILED: iteration limit (${maxIterations}) reached without a verified SVG.` };
+}
+
+/** Plain mode: the SVG is just the crop, built here so nothing is drawn on it. */
+function finishPlain(crop: PdfFigureImage, notes: string): VisualResult {
+	const { width, height } = crop;
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><image href="${LEARNER_IMAGE_HREF}" x="0" y="0" width="${width}" height="${height}"/></svg>`;
+	const problem = annotationPlacementProblem(svg, width, height);
+	if (problem) return { svg: "", notes: `FAILED: ${problem}.` };
+	const result = finish(svg, notes, crop);
+	return { ...result, image: { ...result.image!, plain: true } };
 }
 
 function toolText(toolCallId: string, toolName: string, value: string): ToolResultMessage {

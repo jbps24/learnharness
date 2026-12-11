@@ -247,8 +247,9 @@ export interface VisualToolInput {
 	 *  marks on top of it instead of authoring a figure from scratch. */
 	image?: string;
 	/** A page of the learner's PDF: the maker crops the figure the brief
-	 *  names from it and annotates the crop. Never set with image. */
-	pdf?: { path: string; page: number };
+	 *  names from it and annotates the crop (or, with plain: true, delivers
+	 *  the crop unmarked for a question). Never set with image. */
+	pdf?: { path: string; page: number; plain?: boolean };
 }
 
 export interface VisualResult {
@@ -260,7 +261,14 @@ export interface VisualResult {
 	 *  path. Photos never invert, so the card hides the switch. From a PDF,
 	 *  path is the PDF, page is 1-based, and crop (page fractions from the
 	 *  top-left) is absent when the whole page was annotated. */
-	image?: { path: string; snapshotId: string; page?: number; crop?: { x: number; y: number; width: number; height: number } };
+	image?: {
+		path: string;
+		snapshotId: string;
+		page?: number;
+		crop?: { x: number; y: number; width: number; height: number };
+		/** An unmarked picture cut from a PDF page for a question. */
+		plain?: true;
+	};
 }
 
 /** The pdf-reader (sources v0, 2026-09): reads a learner-provided PDF on
@@ -400,7 +408,13 @@ function steerText(kind: JobKind, result: JobResult): string {
 		return `The demo "${(result as DemoResult).title}" is built, headlessly tested, and rendered in the lesson. Builder notes: ${
 			(result as DemoResult).notes ?? "(none)"
 		}.\nTeach with it — reference its controls by name and point the learner at what to try.`;
-	if ((result as VisualResult).image)
+	const image = (result as VisualResult).image;
+	if (image?.plain)
+		return `The picture from page ${image.page} of "${image.path}" is cut out and shown in the lesson, unmarked. Maker notes: ${
+			// The sentence adds its own period.
+			(result as VisualResult).notes?.replace(/\.$/, "") ?? "(none)"
+		}.\nAsk your question about it now. Refer to it as the picture above and never put the answer in the question. If the notes say text you wanted left out is visible, ask something that text does not answer.`;
+	if (image)
 		return `The annotated image is drawn, verified by inspection, and rendered in the lesson. Maker notes: ${
 			(result as VisualResult).notes ?? "(none)"
 		}.\nReference its marks as you teach.`;
