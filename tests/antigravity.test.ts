@@ -64,16 +64,15 @@ test("Antigravity requests explicit model slugs without falling back", async () 
 	assert.equal(calls[0]!.args[calls[0]!.args.indexOf("--model") + 1], ANTIGRAVITY_MODELS[1]!.id);
 });
 
-// Checked against `agy models` and `--effort` validation with CLI 1.5.11.
+// Checked against `agy models` and `--effort` validation with CLI 1.5.30.
 test("Antigravity lists one entry per model family with the CLI's supported thinking levels", () => {
 	assert.deepEqual(ANTIGRAVITY_MODELS.map((m) => [m.id, m.name, getSupportedThinkingLevels(m)]), [
 		["default", "Antigravity · CLI default", ["low", "medium", "high"]],
 		["gemini-4-hydrogen", "Gemini 4 Hydrogen", ["low", "medium", "high", "xhigh"]],
-		["gemini-4-argon", "Gemini 4 Argon", ["low", "medium", "high"]],
-		["gemini-3.8-flash", "Gemini 3.8 Flash", ["low", "medium", "high"]],
+		["gemini-4-neon", "Gemini 4 Neon", ["low", "medium", "high", "xhigh"]],
+		["gemini-4-carbon", "Gemini 4 Carbon", ["low", "medium", "high"]],
 		["claude-opus-5-5", "Claude Opus 5.5", ["low", "medium", "high"]],
 		["claude-sonnet-5-5", "Claude Sonnet 5.5", ["low", "medium", "high"]],
-		["gpt-oss-120b", "GPT-OSS 120B", ["medium"]],
 	]);
 });
 

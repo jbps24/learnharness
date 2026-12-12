@@ -20,7 +20,7 @@ default** follows the CLI's selected model. Each other entry is one model family
 (for example **Gemini 4 Hydrogen**); its thinking setting is sent as `--effort`
 and offers only the levels the CLI accepts for that family. Explicit model slugs
 fail if the account cannot access them. The bundled families were checked against
-`agy models` with CLI 1.5.11; use CLI default if Google's catalog changes.
+`agy models` with CLI 1.5.30; use CLI default if Google's catalog changes.
 
 If `agy` is missing, install it using Google's
 [official instructions](https://antigravity.google/docs/getting-started?tab=cli).
