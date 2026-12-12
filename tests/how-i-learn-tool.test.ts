@@ -86,7 +86,7 @@ describe("how_i_learn tool", () => {
 	// plan 059 part 2: always in lesson and practice tool sets (also when switched off) with verbatim description
 	it("registers how_i_learn in both teacher and practice tool sets even when switched off", () => {
 		const expectedDescription =
-			'Keeps the learner\'s "How I learn" list current: general wishes about how they want to be taught and questioned, used in all their sessions. add: a new entry (text). change: replace entry id with text. remove: delete entry id. The learner sees every change in the chat and can edit the list.';
+			'Keeps the learner\'s "How I learn" list current: general wishes about how they want to be taught and questioned, used in all their sessions. add: a new entry (text). change: replace entry id with text. remove: delete entry id. The learner sees every change in the chat and can edit the list. Write text in English.';
 
 		const on = makeHarness();
 		assert.ok(on.teacherTool);
@@ -198,7 +198,7 @@ describe("how-i-learn prompt section", () => {
 			'- Add an entry when the learner states a general wish about teaching or questioning ("give me concrete examples first", "ask me with numbers"), or when the same preference has shown clearly in at least three of their answers in this session (e.g. they solve example-based checks and stall on abstract ones).',
 			"- Change an entry when the learner refines it; remove it when they contradict it.",
 			"- Only general wishes about how to teach and question. Not subject content, not facts about this course or its exam (those belong in the Exam focus), not a one-off request about the current question.",
-			"- Each entry is one short instruction to a teacher, in the learner's language, at most 200 characters.",
+			"- Each entry is one short instruction to a teacher, in English, at most 200 characters, whatever language this chat uses. The list's language never changes the language you teach in.",
 			"- Do not ask whether to save. Save and go on; the learner sees every change.",
 		].join("\n");
 

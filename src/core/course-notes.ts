@@ -365,6 +365,6 @@ export function howILearnNotesFor(
 	}
 	const lines = entries.map((e) => `- ${e.id}: ${e.text}`).join("\n");
 	if (newest === lines) return [];
-	const text = `[How the learner learns] How this learner wants to be taught and questioned, collected across all their sessions:\n${lines}\nFollow it wherever nothing more specific says otherwise: what the learner says in this chat, a [Course method], an [Exam pattern] or the [Exam focus] wins. Keep it current with how_i_learn.`;
+	const text = `[How the learner learns] How this learner wants to be taught and questioned, collected across all their sessions:\n${lines}\nFollow it wherever nothing more specific says otherwise: what the learner says in this chat, a [Course method], an [Exam pattern] or the [Exam focus] wins. The list's language never sets this chat's language: keep teaching in the language this chat uses. Keep it current with how_i_learn.`;
 	return [newHowILearnNoteMessage(text, lines)];
 }

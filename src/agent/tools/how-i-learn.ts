@@ -28,7 +28,7 @@ export function howILearnTool(ctx: HowILearnToolContext): Record<string, AgentTo
 		name: "how_i_learn",
 		label: "how_i_learn",
 		description:
-			"Keeps the learner's \"How I learn\" list current: general wishes about how they want to be taught and questioned, used in all their sessions. add: a new entry (text). change: replace entry id with text. remove: delete entry id. The learner sees every change in the chat and can edit the list.",
+			"Keeps the learner's \"How I learn\" list current: general wishes about how they want to be taught and questioned, used in all their sessions. add: a new entry (text). change: replace entry id with text. remove: delete entry id. The learner sees every change in the chat and can edit the list. Write text in English.",
 		parameters: howILearnInputObject,
 		prepareArguments: (args: unknown) => healEncodedArguments(args, howILearnInputObject) as never,
 		executionMode: "sequential",

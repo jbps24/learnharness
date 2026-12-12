@@ -79,7 +79,7 @@ Rules this part implements (copied from Design/Texts, **confirmed**):
 
 Form: full
 
-Result: GREEN 2026-12-12 (full ladder, run build-review/20261212-191915-059-part-2, 55m). Practice gets the section as src/agent/prompts/practice/20-how-i-learn.md; `kind` does not change the note text. Two full `npm test` runs hit the 300 s hang guard (both after GraphContextCard), later runs passed.
+Result: GREEN 2026-12-12 (full ladder, run build-review/20261212-191915-059-part-2, 55m). Practice gets the section as src/agent/prompts/practice/20-how-i-learn.md; `kind` does not change the note text. Two full `npm test` runs hit the 300 s hang guard (both after GraphContextCard), later runs passed. Language rule (decision 9) applied by `ladder run --issue`, run build-review/20261212-205202-059-part-2, GREEN.
 
 Rules this part implements (copied from Design/Texts, **confirmed**, verbatim):
 - Sending rule: a note is due when the chat's switch is on (`CourseMaterial.howILearnOff` absent), the list is non-empty, and the newest `how-i-learn` marker in the live projection (`projectionHeads`) is absent or carries other text (so it rides again after a unit cut, pass cut or compaction). Switched off while a marker is live → the switched-off removal note once. List emptied while a marker is live → the emptied note once. Marker `details: { text }`.

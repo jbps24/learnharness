@@ -81,7 +81,7 @@ describe("howILearnNotesFor", () => {
 			"[How the learner learns] How this learner wants to be taught and questioned, collected across all their sessions:",
 			"- e1: Give concrete examples first",
 			"- e2: Ask me with numbers",
-			"Follow it wherever nothing more specific says otherwise: what the learner says in this chat, a [Course method], an [Exam pattern] or the [Exam focus] wins. Keep it current with how_i_learn.",
+			"Follow it wherever nothing more specific says otherwise: what the learner says in this chat, a [Course method], an [Exam pattern] or the [Exam focus] wins. The list's language never sets this chat's language: keep teaching in the language this chat uses. Keep it current with how_i_learn.",
 		].join("\n");
 
 		for (const kind of ["teach", "practice"] as const) {
