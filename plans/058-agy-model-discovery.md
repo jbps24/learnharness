@@ -34,6 +34,8 @@ Form: full
 
 Why full: parses external CLI output, writes persisted data, changes the model list every agy role reads.
 
+Result: GREEN 2026-12-12 (full ladder, run build-review/20261212-163311-058-part-1, 22m). Tests in tests/antigravity-models-discovery.test.ts. Implementer choices: a saved entry with empty, unknown, duplicated or out-of-order efforts invalidates the whole file (bundled list); a failed file write still switches the list for that run (silent); `discoverAntigravityModels` / `refreshAntigravityModels` take an optional runner (defaults to execFile) for tests.
+
 Rules:
 1. **Parser.** New module [src/agent/antigravity/models-discovery.ts](src/agent/antigravity/models-discovery.ts) exports `parseAgyModels(stdout: string): AgyFamily[]` where `type AgyFamily = readonly [id: string, name: string, efforts: readonly ThinkingLevel[]]` (the same tuple shape as `MODELS` in provider.ts).
    - Split lines; each row is `id<TAB>name`. Ignore lines without a tab (for example `Fetching available models...`) and blank lines.
@@ -65,6 +67,8 @@ Tests (new tests/antigravity-models-discovery.test.ts; existing tests/antigravit
 Form: light
 
 Why light: small change to one route outcome and one hint string, no new persisted data; the logic is a fixed combination table.
+
+Result: GREEN 2026-12-12 (light ladder, run build-review/20261212-165551-058-part-2, 16m). An agy rejection counts as "failed", like a pi rejection. after_plan install ok.
 
 Rules:
 1. **Route.** `POST /api/models` ([app/api/models/route.ts](app/api/models/route.ts)) runs `refreshModelCatalog()` and `refreshAntigravityModels()` in parallel (`Promise.allSettled`; a pi rejection counts as `"failed"`).

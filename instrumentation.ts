@@ -4,6 +4,10 @@ export async function register() {
 	if (process.env.NEXT_RUNTIME === "nodejs") {
 		const { initializeModelCatalog } = await import("./src/server/remote-model-catalog.ts");
 		initializeModelCatalog();
+		// agy model check (plan 058): never awaited, so start-up does not wait for the CLI.
+		const { initializeAntigravityModels, refreshAntigravityModels } = await import("./src/server/antigravity-models.ts");
+		initializeAntigravityModels();
+		void refreshAntigravityModels().catch(() => undefined);
 		const { initializePlugins } = await import("./src/server/plugins.ts");
 		try { await initializePlugins(); }
 		catch (error) { console.error("[plugins] Initialization failed; plugin management will report the error:", error); }
