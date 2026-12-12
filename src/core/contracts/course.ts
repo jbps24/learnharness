@@ -79,6 +79,7 @@ export interface CourseMaterial {
 	referencePointers?: Array<{ nodeId: string; path: string; sectionIds: string[] }>;
 	bookRoutes?: BookRoute[];
 	examFocus?: string;
+	howILearnOff?: true;
 }
 
 export interface BookRoute {

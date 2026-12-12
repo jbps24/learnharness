@@ -57,11 +57,13 @@ export function inheritCourseMaterial(
 	const seen = new Set<string>();
 	const seenExam = new Set<string>();
 	const focuses = new Map<string, { title: string; text: string }>();
+	let howILearnOff = false;
 	for (const pick of picks) {
 		for (const point of pick.provenance) {
 			const lesson = lessons.get(point.chatId);
 			const material = lesson?.courseMaterial;
 			if (!lesson || !material || lesson.kind === "practice" || !lesson.tree) continue;
+			if (material.howILearnOff) howILearnOff = true;
 			const focus = material.examFocus?.trim();
 			if (focus && !focuses.has(lesson.id)) focuses.set(lesson.id, { title: lesson.title, text: focus });
 			const binding = new Set(material.files.filter((f) => f.binding).map((f) => f.path));
@@ -118,5 +120,6 @@ export function inheritCourseMaterial(
 		propositionMethods,
 		propositionExamPatterns,
 		...(joined ? { examFocus: joined.slice(0, EXAM_FOCUS_CAP) } : {}),
+		...(howILearnOff ? { howILearnOff: true as const } : {}),
 	};
 }

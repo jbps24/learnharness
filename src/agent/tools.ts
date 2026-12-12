@@ -24,6 +24,7 @@ import { suggestBreakTool } from "./tools/breaks.ts";
 import { startDetailPassTool } from "./tools/passes.ts";
 import { courseRouteTool } from "./tools/course-route.ts";
 import { courseUpdateTool } from "./tools/course-update.ts";
+import { howILearnTool } from "./tools/how-i-learn.ts";
 import { proberGraphTools } from "./tools/graph.ts";
 import { readTool } from "./tools/read.ts";
 import { lsTool } from "./tools/ls.ts";
@@ -494,6 +495,7 @@ export function createTeacherTools(
 			...startDetailPassTool({ chatId: ctx.chatId, chatStore: ctx.chatStore }),
 			...courseRouteTool({ chatId: ctx.chatId, chatStore: ctx.chatStore }),
 			...courseUpdateTool({ chatId: ctx.chatId, chatStore: ctx.chatStore }),
+			...howILearnTool({ chatId: ctx.chatId, chatStore: ctx.chatStore }),
 		},
 		withoutMechanics(enabled),
 		),

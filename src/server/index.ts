@@ -71,3 +71,5 @@ export { discoverAntigravityModels, initializeAntigravityModels, refreshAntigrav
 // No import side effects; the boot sync lives in stores.ts.
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
+export * from "./how-i-learn.ts";
+export { subscriptionRequestOrigin } from "./desktop-access.ts";

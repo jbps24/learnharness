@@ -59,7 +59,8 @@ import { persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-ser
 import { newPassStartMessage } from "../core/passes.ts";
 import { hasProbeDone, hasUnresolvedQuestion, newUnitsNoteMessage, pendingPluginQuestionOf, pluginQuestionCallsOf, questionCallsOf } from "../core/native-messages.ts";
 import { breakNotesFor, breakState, breakTimings } from "../core/breaks.ts";
-import { courseNotesFor, examFocusNotesFor, practiceCourseNotesFor } from "../core/course-notes.ts";
+import { courseNotesFor, examFocusNotesFor, howILearnNotesFor, practiceCourseNotesFor } from "../core/course-notes.ts";
+import { readHowILearn } from "./how-i-learn.ts";
 import { samePluginQuestionOccurrence } from "../core/plugin-questions.ts";
 import { composeInstructions } from "../agent/teacher-agent.ts";
 import { BREAK_COMPACTION_FACTOR, ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight, antigravityRequestTrigger, antigravitySummaryFit, antigravityKeptTail, type CompactionDeps } from "./compaction.ts";
@@ -928,6 +929,8 @@ export async function handleChatInput(
 		appends = [...appends, ...practiceCourseNotesFor([...record.messages, ...appends], record.courseMaterial)];
 		// Plan 025 part 2: the exam focus rides practice learner inputs too.
 		appends = [...appends, ...examFocusNotesFor([...record.messages, ...appends], record.courseMaterial, "practice")];
+		// Plan 059 part 2: the learner's How I learn list rides practice inputs too.
+		appends = [...appends, ...howILearnNotesFor([...record.messages, ...appends], readHowILearn().entries, record.courseMaterial?.howILearnOff === true, "practice")];
 	}
 	if (record.kind !== "practice" && learnerInput) {
 		// Plan 015: a course file changed on disk is flagged before the teaching notes are built.
@@ -935,6 +938,8 @@ export async function handleChatInput(
 		if (record.tree) appends = [...appends, ...courseNotesFor([...record.messages, ...appends], record.tree, courseMaterial)];
 		// Plan 025 part 2: the exam focus rides every phase, the probe included (no plan tree needed).
 		appends = [...appends, ...examFocusNotesFor([...record.messages, ...appends], courseMaterial)];
+			// Plan 059 part 2: the learner's How I learn list rides every phase too.
+			appends = [...appends, ...howILearnNotesFor([...record.messages, ...appends], readHowILearn().entries, courseMaterial?.howILearnOff === true)];
 		appends = [...appends, ...breakNotesFor([...record.messages, ...appends], record.sideChats, breakTimings(effective.breaks), effective.breaks.enabled, Date.now())];
 	}
 	const afterInput = [...record.messages, ...appends];

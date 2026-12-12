@@ -18,6 +18,8 @@
  *         { path, materialKind }: plan 020. Labels a material file Complete or
  *         Overview (materialKindBy: "learner"); does not re-read the file; a
  *         file that is not material: 400.
+ *         { howILearn: boolean }: plan 059. The per-chat How I learn switch; false stores
+ *         howILearnOff, true removes it. Must be the only key.
  *         More than one of binding, category, retry, materialKind in one body: 400.
  * DELETE → { path }: plan 014. Removes the file and every stored entry that
  *         names it, and cancels its queued or running assignment; 400 for a
@@ -59,7 +61,7 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
 	const { id } = await ctx.params;
 	const record = stores.chatStore.getChat(id);
 	if (!record) return Response.json({ error: "Unknown chat" }, { status: 404 });
-	const body = (await request.json().catch(() => null)) as { path?: unknown; binding?: unknown; category?: unknown; retry?: unknown; materialKind?: unknown; examFocus?: unknown } | null;
+	const body = (await request.json().catch(() => null)) as { path?: unknown; binding?: unknown; category?: unknown; retry?: unknown; materialKind?: unknown; examFocus?: unknown; howILearn?: unknown } | null;
 	const isObject = typeof body === "object" && body !== null && !Array.isArray(body);
 	// Plan 025: { examFocus } alone (no path) sets the session's exam focus.
 	if (isObject && "examFocus" in body) {
@@ -70,6 +72,16 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
 		if (examFocus.length > EXAM_FOCUS_CAP) return Response.json({ error: "Keep it under 1,500 characters." }, { status: 400 });
 		const { examFocus: _old, ...others } = record.courseMaterial ?? { files: [], methods: [], conflicts: [] };
 		stores.chatStore.setCourseMaterial(id, { ...others, ...(examFocus ? { examFocus } : {}) });
+		emit("course-material-changed", { chatId: id });
+		return Response.json({ ok: true });
+	}
+	// Plan 059: { howILearn } alone is the per-chat switch (false = off).
+	if (isObject && "howILearn" in body) {
+		if (Object.keys(body).length !== 1 || typeof body.howILearn !== "boolean") {
+			return Response.json({ error: "Expected { howILearn: boolean } on its own" }, { status: 400 });
+		}
+		const { howILearnOff: _off, ...others } = record.courseMaterial ?? { files: [], methods: [], conflicts: [] };
+		stores.chatStore.setCourseMaterial(id, { ...others, ...(body.howILearn ? {} : { howILearnOff: true as const }) });
 		emit("course-material-changed", { chatId: id });
 		return Response.json({ ok: true });
 	}

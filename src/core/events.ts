@@ -38,6 +38,8 @@ export interface ServerEvents {
 	"side-chats-changed": { chatId: string };
 	/** A chat's course files, methods or conflicts changed. */
 	"course-material-changed": { chatId: string };
+	/** The global How I learn profile changed. */
+	"how-i-learn-changed": Record<string, never>;
 	/** Plugin availability/lifecycle changed; refetch installed packages.
 	 * Explicit false fences community execution before any refetch. */
 	"plugins-changed": { communityEnabled?: boolean };
@@ -62,6 +64,7 @@ export const SERVER_EVENT_TYPES = [
 	"compaction-changed",
 	"side-chats-changed",
 	"course-material-changed",
+	"how-i-learn-changed",
 	"plugins-changed",
 	"plugin-message",
 ] as const satisfies readonly ServerEventType[];

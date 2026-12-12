@@ -193,9 +193,14 @@ describe("CourseFileDetailsDialog", () => {
 			nodes: [],
 		};
 
-		const h = await mountHarness(async () => {
-			fetches++;
-			return jsonResponse(data);
+		const h = await mountHarness(async (input) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+			if (url === "/api/how-i-learn") return jsonResponse({ revision: 0, entries: [] });
+			if (url === "/api/chats/chat-1/course") {
+				fetches++;
+				return jsonResponse(data);
+			}
+			return jsonResponse(null, 404);
 		});
 		await act(async () => {
 			findButtonByText(h.doc, "Files (1)").click();

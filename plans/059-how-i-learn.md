@@ -1,6 +1,6 @@
 # 059 — How I learn: one teaching profile across sessions
 
-Status: **approved** 2026-12-12 (decisions, texts and forms; parts 1–2 full, part 3 light).
+Status: **done** 2026-12-12, all three parts green; installed as LearnHarness Local 2026-12-12. Decisions, texts and forms approved 2026-12-12 (parts 1–2 full, part 3 light).
 
 ## Starting a session on this plan
 
@@ -59,6 +59,8 @@ Each chat builds its own picture of the learner (`learnerWide` in the lesson rec
 
 Form: full
 
+Result: GREEN 2026-12-12 (full ladder, run build-review/20261212-184650-059-part-1, 32m). Implementer choices: new ids are highest in use + 1; a stale revision gives 409 before validation; plugin-api reference docs regenerated (howILearnOff, how-i-learn-changed).
+
 Rules this part implements (copied from Design/Texts, **confirmed**):
 - File `PATHS.data/how-i-learn.json`: `{ "version": 1, "revision": number, "entries": [{ "id": string, "text": string }] }`. At most 20 entries, each trimmed, 1–200 characters, line breaks collapsed to one space. Ids `e1`, `e2`, … (next free number; an id is never reused while that entry exists). `revision` +1 on every change. Written with `writeFileAtomicSync`. Missing, unreadable or invalid file → empty list, revision 0, and the file is not overwritten until the next real change.
 - Every change (tool or dialog) emits `how-i-learn-changed`.
@@ -75,6 +77,8 @@ Rules this part implements (copied from Design/Texts, **confirmed**):
 ## Part 2 — The teacher sees and keeps the list
 
 Form: full
+
+Result: GREEN 2026-12-12 (full ladder, run build-review/20261212-191915-059-part-2, 55m). Practice gets the section as src/agent/prompts/practice/20-how-i-learn.md; `kind` does not change the note text. Two full `npm test` runs hit the 300 s hang guard (both after GraphContextCard), later runs passed.
 
 Rules this part implements (copied from Design/Texts, **confirmed**, verbatim):
 - Sending rule: a note is due when the chat's switch is on (`CourseMaterial.howILearnOff` absent), the list is non-empty, and the newest `how-i-learn` marker in the live projection (`projectionHeads`) is absent or carries other text (so it rides again after a unit cut, pass cut or compaction). Switched off while a marker is live → the switched-off removal note once. List emptied while a marker is live → the emptied note once. Marker `details: { text }`.
@@ -107,6 +111,8 @@ Rules this part implements (copied from Design/Texts, **confirmed**, verbatim):
 ## Part 3 — Sidebar panel, dialog and chat note
 
 Form: light
+
+Result: GREEN 2026-12-12 (light ladder, run build-review/20261212-201344-059-part-3 not green: an existing fetch-counting test and 3 type errors in the new UI test; fixed by `ladder run --issue`, run build-review/20261212-203755-059-part-3, GREEN). Card renderer registered in components/artifacts/index.ts. after_plan install ok.
 
 Texts this part uses (copied from Texts, **confirmed**, verbatim):
 - Sidebar panel (above Exam focus): heading `How I learn`; switch `Use in this chat` (PATCH `/api/chats/[id]/course` with `{ howILearn: boolean }`); empty list: `Nothing yet. The teacher adds what it learns about how you like to learn, or add your own.`; button `Edit`.

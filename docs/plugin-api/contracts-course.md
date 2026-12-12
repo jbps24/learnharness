@@ -257,6 +257,7 @@ export interface CourseMaterial {
     }>;
     bookRoutes?: BookRoute[];
     examFocus?: string;
+    howILearnOff?: true;
 }
 ```
 
@@ -274,6 +275,7 @@ export interface CourseMaterial {
 - [referencePointers](#coursematerial-referencepointers)
 - [bookRoutes](#coursematerial-bookroutes)
 - [examFocus](#coursematerial-examfocus)
+- [howILearnOff](#coursematerial-howilearnoff)
 
 ### CourseMaterial files
 
@@ -346,6 +348,12 @@ bookRoutes?: BookRoute[];
 
 ```ts
 examFocus?: string;
+```
+
+### CourseMaterial howILearnOff
+
+```ts
+howILearnOff?: true;
 ```
 
 ## CourseUpdate
