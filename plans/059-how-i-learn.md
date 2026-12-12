@@ -22,6 +22,7 @@ Each chat builds its own picture of the learner (`learnerWide` in the lesson rec
 6. **Switch off** in a chat: the teacher gets no list there and saves nothing from that chat.
 7. **Practice sessions** work like lessons: same switch (it starts off when any source lesson had it off, else on); the practice teacher may change the list too.
 8. The lesson record's `learnerWide` stays as it is.
+9. **Language** (owner, 2026-12-12, after the parts ran): the teacher always writes entries in English; entries the learner writes may be in any language. The list's language never sets a chat's language. Applied to Part 2's texts by a `ladder run --issue`.
 
 ## Design
 
@@ -34,10 +35,10 @@ Each chat builds its own picture of the learner (`learnerWide` in the lesson rec
 ## Texts (**confirmed** 2026-12-12)
 
 - Teaching and practice note (`{entries}` = one line per entry, `- {id}: {text}`):
-  `[How the learner learns] How this learner wants to be taught and questioned, collected across all their sessions:\n{entries}\nFollow it wherever nothing more specific says otherwise: what the learner says in this chat, a [Course method], an [Exam pattern] or the [Exam focus] wins. Keep it current with how_i_learn.`
+  `[How the learner learns] How this learner wants to be taught and questioned, collected across all their sessions:\n{entries}\nFollow it wherever nothing more specific says otherwise: what the learner says in this chat, a [Course method], an [Exam pattern] or the [Exam focus] wins. The list's language never sets this chat's language: keep teaching in the language this chat uses. Keep it current with how_i_learn.`
 - Removal note (switched off): `[How the learner learns] The learner switched this off for this chat. Do not follow the earlier list here and do not call how_i_learn.`
 - Removal note (list emptied): `[How the learner learns] The list is empty now. Teach and question as before.`
-- Tool description: `Keeps the learner's "How I learn" list current: general wishes about how they want to be taught and questioned, used in all their sessions. add: a new entry (text). change: replace entry id with text. remove: delete entry id. The learner sees every change in the chat and can edit the list.`
+- Tool description: `Keeps the learner's "How I learn" list current: general wishes about how they want to be taught and questioned, used in all their sessions. add: a new entry (text). change: replace entry id with text. remove: delete entry id. The learner sees every change in the chat and can edit the list. Write text in English.`
 - Teacher prompt section (new `src/agent/prompts/teacher/32-how-i-learn.md`, practice prompt gets the same text):
   ```
   # How I learn — the learner's standing wishes
@@ -47,7 +48,7 @@ Each chat builds its own picture of the learner (`learnerWide` in the lesson rec
   - Add an entry when the learner states a general wish about teaching or questioning ("give me concrete examples first", "ask me with numbers"), or when the same preference has shown clearly in at least three of their answers in this session (e.g. they solve example-based checks and stall on abstract ones).
   - Change an entry when the learner refines it; remove it when they contradict it.
   - Only general wishes about how to teach and question. Not subject content, not facts about this course or its exam (those belong in the Exam focus), not a one-off request about the current question.
-  - Each entry is one short instruction to a teacher, in the learner's language, at most 200 characters.
+  - Each entry is one short instruction to a teacher, in English, at most 200 characters, whatever language this chat uses. The list's language never changes the language you teach in.
   - Do not ask whether to save. Save and go on; the learner sees every change.
   ```
 - Tool replies: `Added {id}.` / `Changed {id}.` / `Removed {id}.`; errors: `Unknown entry id: {id}`, `Text is required for add and change.`, `Keep each entry under 200 characters.`, `The list is full (20 entries). Change or remove an entry first.`, `How I learn is switched off in this chat.`
@@ -83,10 +84,10 @@ Result: GREEN 2026-12-12 (full ladder, run build-review/20261212-191915-059-part
 Rules this part implements (copied from Design/Texts, **confirmed**, verbatim):
 - Sending rule: a note is due when the chat's switch is on (`CourseMaterial.howILearnOff` absent), the list is non-empty, and the newest `how-i-learn` marker in the live projection (`projectionHeads`) is absent or carries other text (so it rides again after a unit cut, pass cut or compaction). Switched off while a marker is live → the switched-off removal note once. List emptied while a marker is live → the emptied note once. Marker `details: { text }`.
 - Teaching and practice note (`{entries}` = one line per entry, `- {id}: {text}`):
-  `[How the learner learns] How this learner wants to be taught and questioned, collected across all their sessions:\n{entries}\nFollow it wherever nothing more specific says otherwise: what the learner says in this chat, a [Course method], an [Exam pattern] or the [Exam focus] wins. Keep it current with how_i_learn.`
+  `[How the learner learns] How this learner wants to be taught and questioned, collected across all their sessions:\n{entries}\nFollow it wherever nothing more specific says otherwise: what the learner says in this chat, a [Course method], an [Exam pattern] or the [Exam focus] wins. The list's language never sets this chat's language: keep teaching in the language this chat uses. Keep it current with how_i_learn.`
 - Removal note (switched off): `[How the learner learns] The learner switched this off for this chat. Do not follow the earlier list here and do not call how_i_learn.`
 - Removal note (list emptied): `[How the learner learns] The list is empty now. Teach and question as before.`
-- Tool `how_i_learn`, always in the lesson and practice tool sets (also when switched off). Input `{ action: "add" | "change" | "remove", id?: string, text?: string }`. Description: `Keeps the learner's "How I learn" list current: general wishes about how they want to be taught and questioned, used in all their sessions. add: a new entry (text). change: replace entry id with text. remove: delete entry id. The learner sees every change in the chat and can edit the list.`
+- Tool `how_i_learn`, always in the lesson and practice tool sets (also when switched off). Input `{ action: "add" | "change" | "remove", id?: string, text?: string }`. Description: `Keeps the learner's "How I learn" list current: general wishes about how they want to be taught and questioned, used in all their sessions. add: a new entry (text). change: replace entry id with text. remove: delete entry id. The learner sees every change in the chat and can edit the list. Write text in English.`
 - Tool replies: `Added {id}.` / `Changed {id}.` / `Removed {id}.`; errors: `Unknown entry id: {id}`, `Text is required for add and change.`, `Keep each entry under 200 characters.`, `The list is full (20 entries). Change or remove an entry first.`, `How I learn is switched off in this chat.`
 - Prompt section, file `src/agent/prompts/teacher/32-how-i-learn.md` (the practice teacher prompt gets the same text):
   ```
@@ -97,7 +98,7 @@ Rules this part implements (copied from Design/Texts, **confirmed**, verbatim):
   - Add an entry when the learner states a general wish about teaching or questioning ("give me concrete examples first", "ask me with numbers"), or when the same preference has shown clearly in at least three of their answers in this session (e.g. they solve example-based checks and stall on abstract ones).
   - Change an entry when the learner refines it; remove it when they contradict it.
   - Only general wishes about how to teach and question. Not subject content, not facts about this course or its exam (those belong in the Exam focus), not a one-off request about the current question.
-  - Each entry is one short instruction to a teacher, in the learner's language, at most 200 characters.
+  - Each entry is one short instruction to a teacher, in English, at most 200 characters, whatever language this chat uses. The list's language never changes the language you teach in.
   - Do not ask whether to save. Save and go on; the learner sees every change.
   ```
 
