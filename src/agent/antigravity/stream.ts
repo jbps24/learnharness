@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { createAssistantMessageEventStream, type AssistantMessage, type AssistantMessageEvent, type Api, type SimpleStreamOptions, type StreamFunction, type Tool, type JsonObject } from "@earendil-works/pi-ai";
 import { externalCliEnv } from "../../core/auth-env.ts";
 import { toClaudeInput } from "../claude-code/transcript.ts";
-import { getAntigravityBinary } from "./binary.ts";
+import { AGY_STRIPPED_ENV, getAntigravityBinary } from "./binary.ts";
 import { agyResumableLink, deleteLink, fingerprint, isSafeChatId, workspaceFor, writeLink } from "./link.ts";
-import { ANTIGRAVITY_MODELS } from "./provider.ts";
+import { currentAntigravityModels } from "./provider.ts";
 import { AGY_MAX_INPUT_BYTES, antigravityTooLargeMessage, buildAntigravityPrompt, buildAntigravityResumePrompt } from "./request.ts";
 
 export const AGY_SESSION_SETTINGS = {
@@ -144,14 +144,14 @@ export function createAntigravityStream(run: RunAntigravity = (binary, args, opt
 				];
 				// Pi has already clamped reasoning to this model's supported levels.
 				const effort = options.reasoning && model.thinkingLevelMap?.[options.reasoning];
-				const fallbackMap = ANTIGRAVITY_MODELS.find((m) => m.id === ANTIGRAVITY_FALLBACK_MODEL)?.thinkingLevelMap;
+				const fallbackMap = currentAntigravityModels().find((m) => m.id === ANTIGRAVITY_FALLBACK_MODEL)?.thinkingLevelMap;
 				const fallbackLevel = options.reasoning === "xhigh" || options.reasoning === "max" ? "high" : options.reasoning;
 				const fallbackEffort = fallbackLevel && fallbackMap?.[fallbackLevel];
 				const first = await stage(resumeFrom ? buildAntigravityResumePrompt(conversation.slice(sent + 1), imagePath) : buildAntigravityPrompt(input, imagePath));
 				if (options.signal?.aborted) throw new Error("Request was aborted");
 				const env = externalCliEnv();
 				// Use the CLI's saved account; never select API-key/ADC auth from the app environment.
-				for (const name of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "AGY_ADC_AUTH", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_APPLICATION_CREDENTIALS"]) delete env[name];
+				for (const name of AGY_STRIPPED_ENV) delete env[name];
 				options.signal?.addEventListener("abort", abort, { once: true });
 				stream.push({ type: "start", partial: message });
 				const attempt = (runArgs: string[], prompt: string) => new Promise<AgyRun>((resolve, reject) => {

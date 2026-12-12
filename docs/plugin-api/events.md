@@ -66,6 +66,7 @@ export interface ServerEvents {
     "course-material-changed": {
         chatId: string;
     };
+    "how-i-learn-changed": Record<string, never>;
     "plugins-changed": {
         communityEnabled?: boolean;
     };
@@ -99,6 +100,7 @@ export interface ServerEvents {
 - ["side-chats-changed".chatId](#serverevents-side-chats-changedchatid)
 - ["course-material-changed"](#serverevents-course-material-changed)
 - ["course-material-changed".chatId](#serverevents-course-material-changedchatid)
+- ["how-i-learn-changed"](#serverevents-how-i-learn-changed)
 - ["plugins-changed"](#serverevents-plugins-changed)
 - ["plugins-changed".communityEnabled](#serverevents-plugins-changedcommunityenabled)
 - ["plugin-message"](#serverevents-plugin-message)
@@ -270,6 +272,14 @@ A chat's course files, methods or conflicts changed.
 
 ```ts
 chatId: string;
+```
+
+### ServerEvents "how-i-learn-changed"
+
+The global How I learn profile changed.
+
+```ts
+"how-i-learn-changed": Record<string, never>;
 ```
 
 ### ServerEvents "plugins-changed"

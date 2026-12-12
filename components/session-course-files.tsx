@@ -9,7 +9,8 @@ import {
 	CONFLICT_TIP, CourseFileDetailsDialog, RETRY_FAILED_TEXT, RETRY_UNTICKED_TIP, STATUS_LABEL,
 } from "./course-file-details-dialog.tsx";
 import { fileCategory, fileMaterialKind, filePathLabel, kbdEventForAction } from "@/src/core";
-import type { CourseFile, CourseMaterial } from "@/src/core";
+import type { CourseFile, CourseMaterial, HowILearnEntry } from "@/src/core";
+import { HowILearnDialog, fetchHowILearn } from "./how-i-learn-dialog.tsx";
 
 interface CourseResponse {
 	material: CourseMaterial | null;
@@ -182,6 +183,14 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 		setFocusError(null);
 	}, [chatId]);
 
+	const [howEntries, setHowEntries] = useState<HowILearnEntry[]>([]);
+	const [howDialogOpen, setHowDialogOpen] = useState(false);
+	const [switchOverride, setSwitchOverride] = useState<boolean | null>(null);
+	const loadHowILearn = useCallback(async () => {
+		const profile = await fetchHowILearn();
+		if (profile) setHowEntries(profile.entries);
+	}, []);
+
 	const refresh = useCallback(async () => {
 		try {
 			const res = await fetch(`/api/chats/${chatId}/course`);
@@ -189,6 +198,7 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 			const next = (await res.json()) as CourseResponse;
 			if (activeChatIdRef.current !== chatId) return;
 			setOverrides({});
+			setSwitchOverride(null);
 			const serverFocus = next.material?.examFocus ?? "";
 			const isFocused = focusFocusedRef.current
 				|| (typeof document !== "undefined" && focusTextareaRef.current !== null && document.activeElement === focusTextareaRef.current);
@@ -218,6 +228,14 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 	});
 	useServerResync(() => {
 		if (active) void refreshRef.current();
+		if (active) void loadHowILearn();
+	});
+
+	useEffect(() => {
+		if (active) void loadHowILearn();
+	}, [active, loadHowILearn]);
+	useServerEvent("how-i-learn-changed", () => {
+		if (active) void loadHowILearn();
 	});
 
 	if (!active || !data) return null;
@@ -324,6 +342,24 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 		}
 	};
 
+	const howOn = switchOverride ?? !data.material?.howILearnOff;
+	const toggleHowILearn = async () => {
+		const next = !howOn;
+		setSwitchOverride(next);
+		let ok = false;
+		try {
+			const res = await fetch(`/api/chats/${chatId}/course`, {
+				method: "PATCH",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ howILearn: next }),
+			});
+			ok = res.ok;
+		} catch {
+			ok = false;
+		}
+		if (!ok) setSwitchOverride(null);
+	};
+
 	const toggleOpen = () => {
 		const next = !open;
 		setOpen(next);
@@ -423,6 +459,28 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 				</div>
 			)}
 			{hint && <div className="mt-1 text-muted-foreground">{hint}</div>}
+			<div className="mt-2" data-testid="how-i-learn-panel">
+				<div className="flex items-center gap-2">
+					<span className="font-medium text-muted-foreground">How I learn</span>
+					<button type="button" role="switch" aria-checked={howOn} aria-label="Use in this chat"
+						onClick={() => void toggleHowILearn()}
+						className="text-muted-foreground hover:text-foreground">
+						{howOn ? "✓ " : ""}Use in this chat
+					</button>
+					<button type="button" onClick={() => setHowDialogOpen(true)}
+						className="ml-auto rounded-sm px-1 text-muted-foreground hover:text-foreground">
+						Edit
+					</button>
+				</div>
+				{howEntries.length === 0 ? (
+					<p className="text-muted-foreground">Nothing yet. The teacher adds what it learns about how you like to learn, or add your own.</p>
+				) : (
+					<ul className={`list-disc pl-4 ${howOn ? "" : "opacity-50"}`}>
+						{howEntries.map((entry) => <li key={entry.id} className="break-words">{entry.text}</li>)}
+					</ul>
+				)}
+				<HowILearnDialog open={howDialogOpen} onClose={() => setHowDialogOpen(false)} />
+			</div>
 			<div className="mt-2">
 				<label className="font-medium text-muted-foreground">
 					Exam focus

@@ -41,6 +41,10 @@ The teacher can show a local raster image or request an annotated visual based o
 
 File tools are read-only but have broad filesystem access under the server's user; they are not confined to a selected folder. The sensitive-path guard blocks known credential/private locations, not all sensitive content. Review what you make available: file content read by an agent may be sent to its configured model provider. See [file-access boundaries](architecture.md#file-access-and-external-services).
 
+## How I learn
+
+**How I learn** is one short list of how you like to be taught (for example "give a worked example first"). It applies to every chat, lessons and practice alike. The teacher keeps it current: it adds an entry when you state a general wish or a preference clearly shows, and it may change or remove entries. Each change shows a note in the chat with an **Edit** button. You can see the list in the chat's course panel in the sidebar and edit it there (add, change, delete, reorder) with **Edit**. The switch **Use in this chat** (on by default) turns the list off for one chat: the teacher gets no list there and saves nothing from it. What you say in the chat wins over everything; the chat's **Exam focus** wins over How I learn where they disagree.
+
 ## Extract into the graph
 
 For lessons, attach material to a session instead. Use the graph's **Extract files… → Files** or **Folder** picker for Markdown, plain text, or PDFs. This is a separate import flow, not the session's path attachments. Extract files accepts `.txt`, `.md`, `.markdown`, `.rst`, `.org`, `.adoc`, `.tex` and `.pdf` (any letter case); other extensions are turned away with a short message. Each supported file is uploaded for processing; folders organize imported sources.

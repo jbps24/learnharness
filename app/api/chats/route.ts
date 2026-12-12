@@ -79,7 +79,7 @@ export async function POST(req: Request) {
 				}
 			}
 			const inherited = inheritCourseMaterial(pickedNodes, lessons);
-			if (inherited.files.length > 0 || (inherited.propositionMethods?.length ?? 0) > 0 || inherited.examFocus) {
+			if (inherited.files.length > 0 || (inherited.propositionMethods?.length ?? 0) > 0 || inherited.examFocus || inherited.howILearnOff) {
 				stores.chatStore.setCourseMaterial(chat.id, inherited);
 			}
 		}

@@ -19,8 +19,19 @@ choose an `antigravity` model for Strong, Cheap, and Vision. **Antigravity · CL
 default** follows the CLI's selected model. Each other entry is one model family
 (for example **Gemini 4 Hydrogen**); its thinking setting is sent as `--effort`
 and offers only the levels the CLI accepts for that family. Explicit model slugs
-fail if the account cannot access them. The bundled families were checked against
-`agy models` with CLI 1.5.11; use CLI default if Google's catalog changes.
+fail if the account cannot access them. The app asks `agy models` for the current
+families when it starts and when you press **Refresh model catalog** in Settings,
+and keeps the last list it got when the CLI can't be reached. Before the first
+successful check it uses a built-in list (checked with CLI 1.5.30). Orchestrator
+entries are not offered.
+
+At every start the app also runs `agy models` in the background (15 s timeout; it
+never delays start-up). When the output lists families, they replace the bundled
+list and are saved to `antigravity-models.json` in the data folder, so the next
+start begins with them. If the check fails or lists no usable family (CLI missing,
+non-zero exit, timeout), the current list stays. Only rows named `<Family>
+(Low|Medium|High|XHigh|Max)` count; Orchestrator rows are ignored. **Antigravity ·
+CLI default** is always listed first.
 
 If `agy` is missing, install it using Google's
 [official instructions](https://antigravity.google/docs/getting-started?tab=cli).

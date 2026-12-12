@@ -66,7 +66,10 @@ export { pluginProblemAvailabilityOf, type ProblemTypeResolver } from "./plugin-
 export { pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, preparePluginQuestionDismissal, type QuestionTypeResolver } from "./plugin-questions.ts";
 export { claudeCodeInstallationResponse } from "./claude-code.ts";
 export { antigravityInstallationResponse } from "./antigravity.ts";
+export { discoverAntigravityModels, initializeAntigravityModels, refreshAntigravityModels } from "./antigravity-models.ts";
 // The custom endpoint module (registers into piModels() + probes for models).
 // No import side effects; the boot sync lives in stores.ts.
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
+export * from "./how-i-learn.ts";
+export { subscriptionRequestOrigin } from "./desktop-access.ts";

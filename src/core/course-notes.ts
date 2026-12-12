@@ -1,11 +1,13 @@
 import { projectionHeads } from "./compaction.ts";
 import { fileCategory, fileMaterialKind, type CourseFile, type CourseMaterial, type CourseUpdate } from "./contracts/course.ts";
+import type { HowILearnEntry } from "./contracts/how-i-learn.ts";
 import { derivePlanStatusesLh, type PlanTree } from "./contracts/plan.ts";
 import {
 	newCourseFilesNoteMessage,
 	newCourseMethodNoteMessage,
 	newCourseUpdateNoteMessage,
 	newExamFocusNoteMessage,
+	newHowILearnNoteMessage,
 	newExamPatternNoteMessage,
 	newReferenceNoteMessage,
 	type LhMarkerMessage,
@@ -339,4 +341,30 @@ export function examFocusNotesFor(
 		? `[Exam focus] What the learner's exam focuses on, in their words: "${focus}". Shape problems like the exam asks, within the [Exam pattern] shapes where they exist. A [Course method] still sets the route.`
 		: `[Exam focus] What the learner's exam focuses on, in their words: "${focus}". Teach toward it from here on: build and explain what it names as central, and shape your checks like the exam asks. It sets emphasis and question style; a [Course method] still sets the route. If it needs a node the plan lacks, add it to a later unit; otherwise keep the plan.`;
 	return [newExamFocusNoteMessage(text, focus)];
+}
+
+/** The [How the learner learns] note due before the next learner input (plan 059 part 2). */
+export function howILearnNotesFor(
+	messages: readonly LhMessage[],
+	entries: readonly HowILearnEntry[],
+	off: boolean,
+	_kind: "teach" | "practice" = "teach",
+): LhMarkerMessage[] {
+	const live = messages
+		.slice(projectionHeads(messages).start)
+		.filter((m): m is LhMarkerMessage => m.role === "custom" && m.customType === "how-i-learn");
+	const newest = live.length > 0 ? ((live[live.length - 1]!.details as { text?: string } | null)?.text ?? "") : undefined;
+	if (off) {
+		// The removal note is due once: while a marker is live and carries text.
+		if (newest === undefined || newest === "") return [];
+		return [newHowILearnNoteMessage("[How the learner learns] The learner switched this off for this chat. Do not follow the earlier list here and do not call how_i_learn.", "")];
+	}
+	if (entries.length === 0) {
+		if (newest === undefined || newest === "") return [];
+		return [newHowILearnNoteMessage("[How the learner learns] The list is empty now. Teach and question as before.", "")];
+	}
+	const lines = entries.map((e) => `- ${e.id}: ${e.text}`).join("\n");
+	if (newest === lines) return [];
+	const text = `[How the learner learns] How this learner wants to be taught and questioned, collected across all their sessions:\n${lines}\nFollow it wherever nothing more specific says otherwise: what the learner says in this chat, a [Course method], an [Exam pattern] or the [Exam focus] wins. The list's language never sets this chat's language: keep teaching in the language this chat uses. Keep it current with how_i_learn.`;
+	return [newHowILearnNoteMessage(text, lines)];
 }
