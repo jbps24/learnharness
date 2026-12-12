@@ -59,6 +59,12 @@ Each chat builds its own picture of the learner (`learnerWide` in the lesson rec
 
 Form: full
 
+Rules this part implements (copied from Design/Texts, **confirmed**):
+- File `PATHS.data/how-i-learn.json`: `{ "version": 1, "revision": number, "entries": [{ "id": string, "text": string }] }`. At most 20 entries, each trimmed, 1–200 characters, line breaks collapsed to one space. Ids `e1`, `e2`, … (next free number; an id is never reused while that entry exists). `revision` +1 on every change. Written with `writeFileAtomicSync`. Missing, unreadable or invalid file → empty list, revision 0, and the file is not overwritten until the next real change.
+- Every change (tool or dialog) emits `how-i-learn-changed`.
+- Error texts (verbatim): `Unknown entry id: {id}`, `Text is required for add and change.`, `Keep each entry under 200 characters.`, `The list is full (20 entries). Change or remove an entry first.`; dialog/route only: `At most 20 entries.`, `The list changed while you were editing. Close and reopen to see the new list.` (409).
+- Per-chat switch `CourseMaterial.howILearnOff?: true` (absent = on). Practice sessions: off when any source lesson had it off.
+
 - `src/core/contracts/how-i-learn.ts` (new): `HowILearnEntry`, `HowILearn` (`revision`, `entries`), `HOW_I_LEARN_MAX_ENTRIES = 20`, `HOW_I_LEARN_ENTRY_CAP = 200`, pure `normalizeEntryText` (trim, line breaks → one space) and `validateEntries`. Exported via `src/core/index.ts`.
 - `src/server/how-i-learn.ts` (new): `readHowILearn()`, `applyHowILearn(change)` for tool changes (`add` / `change` / `remove`, returns the old and new text or an error string from the Texts section), `replaceHowILearn(entries, expectedRevision)` for the dialog (new ids for rows without one; refused with the "changed while you were editing" error when `expectedRevision` differs). All writes bump `revision` and emit `how-i-learn-changed`. File rules from Design.
 - Route `app/api/how-i-learn/route.ts` (new): `GET` → `{ revision, entries }`; `PUT { revision, entries: [{ id?, text }] }` → saved list, or 400 with the error text, or 409 for the revision conflict. Same-origin guard as the other settings routes.
@@ -70,16 +76,42 @@ Form: full
 
 Form: full
 
+Rules this part implements (copied from Design/Texts, **confirmed**, verbatim):
+- Sending rule: a note is due when the chat's switch is on (`CourseMaterial.howILearnOff` absent), the list is non-empty, and the newest `how-i-learn` marker in the live projection (`projectionHeads`) is absent or carries other text (so it rides again after a unit cut, pass cut or compaction). Switched off while a marker is live → the switched-off removal note once. List emptied while a marker is live → the emptied note once. Marker `details: { text }`.
+- Teaching and practice note (`{entries}` = one line per entry, `- {id}: {text}`):
+  `[How the learner learns] How this learner wants to be taught and questioned, collected across all their sessions:\n{entries}\nFollow it wherever nothing more specific says otherwise: what the learner says in this chat, a [Course method], an [Exam pattern] or the [Exam focus] wins. Keep it current with how_i_learn.`
+- Removal note (switched off): `[How the learner learns] The learner switched this off for this chat. Do not follow the earlier list here and do not call how_i_learn.`
+- Removal note (list emptied): `[How the learner learns] The list is empty now. Teach and question as before.`
+- Tool `how_i_learn`, always in the lesson and practice tool sets (also when switched off). Input `{ action: "add" | "change" | "remove", id?: string, text?: string }`. Description: `Keeps the learner's "How I learn" list current: general wishes about how they want to be taught and questioned, used in all their sessions. add: a new entry (text). change: replace entry id with text. remove: delete entry id. The learner sees every change in the chat and can edit the list.`
+- Tool replies: `Added {id}.` / `Changed {id}.` / `Removed {id}.`; errors: `Unknown entry id: {id}`, `Text is required for add and change.`, `Keep each entry under 200 characters.`, `The list is full (20 entries). Change or remove an entry first.`, `How I learn is switched off in this chat.`
+- Prompt section, file `src/agent/prompts/teacher/32-how-i-learn.md` (the practice teacher prompt gets the same text):
+  ```
+  # How I learn — the learner's standing wishes
+
+  The [How the learner learns] note lists how this learner wants to be taught and questioned, across all their sessions. Keep it current with how_i_learn:
+
+  - Add an entry when the learner states a general wish about teaching or questioning ("give me concrete examples first", "ask me with numbers"), or when the same preference has shown clearly in at least three of their answers in this session (e.g. they solve example-based checks and stall on abstract ones).
+  - Change an entry when the learner refines it; remove it when they contradict it.
+  - Only general wishes about how to teach and question. Not subject content, not facts about this course or its exam (those belong in the Exam focus), not a one-off request about the current question.
+  - Each entry is one short instruction to a teacher, in the learner's language, at most 200 characters.
+  - Do not ask whether to save. Save and go on; the learner sees every change.
+  ```
+
 - `src/core/course-notes.ts`: `howILearnNotesFor(messages, entries, off, kind)` with the sending rules from Design and the note texts above; exported via `src/core/index.ts`.
 - `src/server/chat-handler.ts`: append it next to `examFocusNotesFor` for lessons (every phase) and practice.
 - Register `how-i-learn` wherever wire-only markers are listed (mirror `exam-focus`: `native-messages.ts`, `unit-cut.ts` `withoutMarkers`, `input-events.ts` failed-response and retry lists, `compaction.ts` `NOTE_TYPES` if exam-focus is there, `view.ts` renders nothing).
-- `src/agent/tools/how-i-learn.ts` (new): the `how_i_learn` tool (description and replies above), calls `applyHowILearn`; refuses with the switched-off text when the chat has `howILearnOff`. Tool result `details`: `{ action, id, text?, previous? }` for the chat card. Added to the lesson and practice teacher tool sets in `src/agent/tools.ts`.
-- Prompt: `src/agent/prompts/teacher/32-how-i-learn.md` with the section above; the practice teacher prompt gets the same text.
+- `src/agent/tools/how-i-learn.ts` (new): the `how_i_learn` tool (description and replies above in this part), calls `applyHowILearn`; refuses with the switched-off text when the chat has `howILearnOff`. Tool result `details`: `{ action, id, text?, previous? }` for the chat card. Added to the lesson and practice teacher tool sets in `src/agent/tools.ts`.
+- Prompt: `src/agent/prompts/teacher/32-how-i-learn.md` with the section above in this part; the practice teacher prompt gets the same text.
 - Tests (new): `tests/how-i-learn-notes.test.ts` (first send, no resend while live, resend after a cut, changed list resends, switched-off note once, emptied note once, nothing when off from the start, lesson and practice), `tests/how-i-learn-tool.test.ts` (each action, each error, switched off, details shape), prompt test that the teacher and practice system prompts contain the section.
 
 ## Part 3 — Sidebar panel, dialog and chat note
 
 Form: light
+
+Texts this part uses (copied from Texts, **confirmed**, verbatim):
+- Sidebar panel (above Exam focus): heading `How I learn`; switch `Use in this chat` (PATCH `/api/chats/[id]/course` with `{ howILearn: boolean }`); empty list: `Nothing yet. The teacher adds what it learns about how you like to learn, or add your own.`; button `Edit`.
+- Dialog: title `How I learn`; hint `Applies to all your chats. A chat's Exam focus wins where they disagree.`; per row a text field, `Move up`, `Move down`, `Delete`; button `Add`; buttons `Save` / `Cancel`; errors (from the route) `Keep each entry under 200 characters.`, `At most 20 entries.`, `The list changed while you were editing. Close and reopen to see the new list.` Data: `GET /api/how-i-learn` → `{ revision, entries: [{ id, text }] }`; `PUT { revision, entries: [{ id?, text }] }` → saved list, 400 with error text, 409 on a revision conflict. The panel and the dialog re-read on the `how-i-learn-changed` event.
+- Chat note (tool card for `how_i_learn`; result `details` is `{ action, id, text?, previous? }`): `How I learn: added “{text}”` / `How I learn: changed “{previous}” → “{text}”` / `How I learn: removed “{previous}”`, each with button `Edit` (opens the dialog).
 
 - `components/session-course-files.tsx`: a `How I learn` block above Exam focus: the switch (PATCH from Part 1), the entries read-only, the `Edit` button; re-reads on `how-i-learn-changed`.
 - `components/how-i-learn-dialog.tsx` (new): the dialog (texts above), loads on open, `PUT` with the loaded revision, shows the route's error texts; re-reads when `how-i-learn-changed` arrives while there are no unsaved edits.
