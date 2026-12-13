@@ -28,34 +28,53 @@ export async function fetchHowILearn(): Promise<HowILearn | null> {
 }
 
 /** The How I learn list editor (plan 059 part 3): add, change, delete, reorder; Save sends the loaded revision. */
-export function HowILearnDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function HowILearnDialog({ open, onClose, chatSwitch }: {
+	open: boolean;
+	onClose: () => void;
+	chatSwitch?: { on: boolean; onToggle: () => void };
+}) {
 	const [rows, setRows] = useState<Row[]>([]);
 	const [revision, setRevision] = useState(0);
+	const [loaded, setLoaded] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const dirtyRef = useRef(false);
 	const nextKey = useRef(0);
+	const openTokenRef = useRef(0);
 
-	const load = useCallback(async () => {
+	const load = useCallback(async (token: number) => {
 		const profile = await fetchHowILearn();
+		if (openTokenRef.current !== token) return;
 		if (!profile) {
+			setLoaded(false);
 			setError(LOAD_FAILED_TEXT);
 			return;
 		}
 		if (dirtyRef.current) return;
 		setRows(profile.entries.map((e) => ({ key: nextKey.current++, id: e.id, text: e.text })));
 		setRevision(profile.revision);
+		setLoaded(true);
 		setError(null);
 	}, []);
 
 	useEffect(() => {
-		if (!open) return;
+		openTokenRef.current += 1;
+		if (!open) {
+			setLoaded(false);
+			return;
+		}
 		dirtyRef.current = false;
-		void load();
+		setLoaded(false);
+		setError(null);
+		void load(openTokenRef.current);
 	}, [open, load]);
 
+	useEffect(() => () => {
+		openTokenRef.current += 1;
+	}, []);
+
 	useServerEvent("how-i-learn-changed", () => {
-		if (open && !dirtyRef.current) void load();
+		if (open && !dirtyRef.current) void load(openTokenRef.current);
 	});
 
 	if (!open) return null;
@@ -104,7 +123,17 @@ export function HowILearnDialog({ open, onClose }: { open: boolean; onClose: () 
 		<div aria-labelledby="how-i-learn-title"
 			className="flex max-h-[80vh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-xl border bg-card p-5 shadow-lg">
 			<h2 id="how-i-learn-title" className="text-base font-semibold">How I learn</h2>
+			{chatSwitch && (
+				<button type="button" role="switch" aria-checked={chatSwitch.on} aria-label="Use in this chat"
+					onClick={chatSwitch.onToggle}
+					className="self-start text-xs text-muted-foreground hover:text-foreground">
+					{chatSwitch.on ? "✓ " : ""}Use in this chat
+				</button>
+			)}
 			<p className="text-xs text-muted-foreground">{HOW_I_LEARN_HINT}</p>
+			{loaded && rows.length === 0 && (
+				<p className="text-xs text-muted-foreground">Nothing yet. The teacher adds what it learns about how you like to learn, or add your own.</p>
+			)}
 			<ul className="space-y-2">
 				{rows.map((row, index) => (
 					<li key={row.key} className="flex items-center gap-1">

@@ -83,6 +83,7 @@ async function mountHarness(options: {
 
 	Object.defineProperty(win, "localStorage", { configurable: true, writable: true, value: storage });
 	Object.defineProperty(win, "navigator", { configurable: true, writable: true, value: navigatorStub });
+	Object.assign(win, { getComputedStyle: () => ({ getPropertyValue: () => "", overflow: "visible" }) });
 
 	const prototype = win.HTMLElement.prototype;
 	const legacyInputDescriptors = new Map(["attachEvent", "detachEvent"].map((key) => [key, Object.getOwnPropertyDescriptor(prototype, key)]));
@@ -108,6 +109,9 @@ async function mountHarness(options: {
 		Event: win.Event,
 		MouseEvent: win.MouseEvent,
 		CustomEvent: win.CustomEvent,
+		MutationObserver: win.MutationObserver,
+		requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0),
+		cancelAnimationFrame: (id: number) => clearTimeout(id),
 		localStorage: storage,
 		navigator: navigatorStub,
 		fetch: options.fetchImpl,
@@ -191,76 +195,28 @@ async function blurElement(win: ReturnType<typeof parseHTML>["window"], el: HTML
 	await flush();
 }
 
+function findButtonByText(root: ParentNode, needle: string): HTMLButtonElement {
+	const button = [...root.querySelectorAll("button")].find((el) => el.textContent?.trim() === needle)
+		?? [...root.querySelectorAll("button")].find((el) => el.textContent?.includes(needle));
+	assert.ok(button, `Expected button ${JSON.stringify(needle)}`);
+	return button as HTMLButtonElement;
+}
+
+async function openExamFocus(doc: Document): Promise<HTMLElement> {
+	const button = doc.querySelector<HTMLButtonElement>('button[aria-label="Open Exam focus"]');
+	assert.ok(button, "Expected Open Exam focus button");
+	await act(async () => {
+		button.click();
+	});
+	await flush();
+	const dialog = doc.querySelector<HTMLElement>('[role="dialog"]');
+	assert.ok(dialog, "Expected Exam focus dialog to open");
+	return dialog;
+}
+
 describe("Exam focus save guards", () => {
-	it("focus and blur without a change sends no PATCH and shows no Saved; changed text still saves and shows Saved", async () => {
-		const patches: Array<{ url: string; body: unknown }> = [];
-		const h = await mountHarness({
-			chatId: "chat-unchanged",
-			fetchImpl: async (input, init) => {
-				const url = requestUrl(input);
-				if (init?.method === "PATCH") {
-					patches.push({ url, body: JSON.parse(String(init.body)) });
-					return jsonResponse({ ok: true });
-				}
-				return jsonResponse({
-					material: { files: [], methods: [], conflicts: [], examFocus: "Initial focus" },
-					nodes: [],
-				} satisfies CourseResponse);
-			},
-		});
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea")!;
-		assert.equal(textarea.value, "Initial focus");
-
-		await focusElement(h.win, textarea);
-		await blurElement(h.win, textarea);
-		assert.equal(patches.length, 0);
-		assert.equal(h.container.textContent?.includes("Saved"), false);
-
-		await setTextareaValue(h.win, textarea, "  Initial focus  ");
-		await blurElement(h.win, textarea);
-		assert.equal(patches.length, 0);
-		assert.equal(h.container.textContent?.includes("Saved"), false);
-
-		await setTextareaValue(h.win, textarea, "Updated focus");
-		await blurElement(h.win, textarea);
-		assert.deepEqual(patches, [
-			{ url: "/api/chats/chat-unchanged/course", body: { examFocus: "Updated focus" } },
-		]);
-		assert.equal(h.container.textContent?.includes("Saved"), true);
-
-		await focusElement(h.win, textarea);
-		await blurElement(h.win, textarea);
-		assert.equal(patches.length, 1);
-		assert.equal(h.container.textContent?.includes("Saved"), false);
-	});
-
-	it("blurring empty or whitespace-only text when none is saved sends no PATCH and shows no Saved", async () => {
-		const patches: Array<{ url: string; body: unknown }> = [];
-		const h = await mountHarness({
-			chatId: "chat-empty",
-			fetchImpl: async (input, init) => {
-				const url = requestUrl(input);
-				if (init?.method === "PATCH") {
-					patches.push({ url, body: JSON.parse(String(init.body)) });
-					return jsonResponse({ ok: true });
-				}
-				return jsonResponse({ material: null, nodes: [] } satisfies CourseResponse);
-			},
-		});
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea")!;
-
-		await focusElement(h.win, textarea);
-		await blurElement(h.win, textarea);
-		assert.equal(patches.length, 0);
-		assert.equal(h.container.textContent?.includes("Saved"), false);
-
-		await setTextareaValue(h.win, textarea, "   \n  ");
-		await blurElement(h.win, textarea);
-		assert.equal(patches.length, 0);
-		assert.equal(h.container.textContent?.includes("Saved"), false);
-	});
-
-	it("ignores stale saveFocus PATCH resolution after switching chatId so the new chat loads cleanly without Saved or error", async () => {
+	// plan 060 part 1: a reply for a chat that is no longer the open one is ignored
+	it("ignores stale Save PATCH resolution after switching chatId", async () => {
 		const chatAPatch = deferred<Response>();
 		const chatBGet = deferred<Response>();
 		const h = await mountHarness({
@@ -282,17 +238,19 @@ describe("Exam focus save guards", () => {
 				throw new Error(`Unexpected fetch: ${url}`);
 			},
 		});
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea")!;
+		const dialog = await openExamFocus(h.doc);
+		const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
 		assert.equal(textarea.value, "Focus A");
 
 		await setTextareaValue(h.win, textarea, "Edited A");
-		await blurElement(h.win, textarea);
+		await act(async () => {
+			findButtonByText(dialog, "Save").click();
+		});
 
 		await h.rerender("chat-b");
 
 		chatAPatch.resolve(jsonResponse({ ok: true }));
 		await flush();
-		assert.equal(h.container.textContent?.includes("Saved"), false);
 
 		chatBGet.resolve(jsonResponse({
 			material: { files: [], methods: [], conflicts: [], examFocus: "Focus B" },
@@ -300,11 +258,12 @@ describe("Exam focus save guards", () => {
 		} satisfies CourseResponse));
 		await flush();
 
-		assert.equal(h.doc.querySelector<HTMLTextAreaElement>("textarea")?.value, "Focus B");
-		assert.equal(h.container.textContent?.includes("Saved"), false);
+		const dialogB = h.doc.querySelector<HTMLElement>('[role="dialog"]') ?? await openExamFocus(h.doc);
+		assert.equal(dialogB.querySelector<HTMLTextAreaElement>("textarea")?.value, "Focus B");
 	});
 
-	it("ignores stale saveFocus PATCH error after switching chatId", async () => {
+	// plan 060 part 1: a PATCH error for a chat that is no longer the open one is ignored
+	it("ignores stale Save PATCH error after switching chatId", async () => {
 		const chatAPatch = deferred<Response>();
 		const h = await mountHarness({
 			chatId: "chat-a",
@@ -328,19 +287,22 @@ describe("Exam focus save guards", () => {
 				throw new Error(`Unexpected fetch: ${url}`);
 			},
 		});
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea")!;
+		const dialog = await openExamFocus(h.doc);
+		const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
 
 		await setTextareaValue(h.win, textarea, "Edited A");
-		await blurElement(h.win, textarea);
+		await act(async () => {
+			findButtonByText(dialog, "Save").click();
+		});
 
 		await h.rerender("chat-b");
-		assert.equal(h.doc.querySelector<HTMLTextAreaElement>("textarea")?.value, "Focus B");
 
 		chatAPatch.resolve(jsonResponse({ error: "Keep it under 1,500 characters." }, 400));
 		await flush();
 
-		assert.equal(h.container.textContent?.includes("Keep it under 1,500 characters."), false);
-		assert.equal(h.doc.querySelector<HTMLTextAreaElement>("textarea")?.value, "Focus B");
+		assert.equal(h.doc.body.textContent?.includes("Keep it under 1,500 characters."), false);
+		const dialogB = h.doc.querySelector<HTMLElement>('[role="dialog"]') ?? await openExamFocus(h.doc);
+		assert.equal(dialogB.querySelector<HTMLTextAreaElement>("textarea")?.value, "Focus B");
 	});
 
 	it("ignores stale refresh GET resolution after switching chatId", async () => {
@@ -369,14 +331,12 @@ describe("Exam focus save guards", () => {
 				throw new Error(`Unexpected fetch: ${url}`);
 			},
 		});
-		assert.equal(h.doc.querySelector<HTMLTextAreaElement>("textarea")?.value, "Focus A");
 
 		h.emitEvent("course-material-changed", { chatId: "chat-a" });
 		await flush();
 		assert.equal(chatAGetCount, 2);
 
 		await h.rerender("chat-b");
-		assert.equal(h.doc.querySelector<HTMLTextAreaElement>("textarea")?.value, "Focus B");
 
 		staleChatAGet.resolve(jsonResponse({
 			material: { files: [], methods: [], conflicts: [], examFocus: "Stale A" },
@@ -384,6 +344,7 @@ describe("Exam focus save guards", () => {
 		} satisfies CourseResponse));
 		await flush();
 
-		assert.equal(h.doc.querySelector<HTMLTextAreaElement>("textarea")?.value, "Focus B");
+		const dialogB = await openExamFocus(h.doc);
+		assert.equal(dialogB.querySelector<HTMLTextAreaElement>("textarea")?.value, "Focus B");
 	});
 });

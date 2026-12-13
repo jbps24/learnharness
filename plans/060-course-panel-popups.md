@@ -1,6 +1,6 @@
 # 060 — How I learn and Exam focus as pop-ups
 
-Status: **approved** 2026-12-13 (Part 1 light).
+Status: **done** 2026-12-13, Part 1 green (light). Built; not installed yet (LearnHarness Local was running).
 
 ## Starting a session on this plan
 
@@ -21,6 +21,8 @@ The sidebar block under each chat (`components/session-course-files.tsx`) now sh
 ## Part 1 — Sidebar rows and the two pop-ups
 
 Form: light
+
+Result: GREEN 2026-12-13 (light ladder, run build-review/20261213-094857-060-part-1 not green: fixer edited locked test helpers; `ladder run --issue` accepted them and fixed a Save landing after Cancel/Esc and the empty-list text flashing while loading; run build-review/20261213-101400-060-part-1, GREEN). after_plan built the app but did not install it: LearnHarness Local was running.
 
 Texts (proposed, approved with this plan; verbatim):
 - **How I learn row:**
