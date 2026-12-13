@@ -73,6 +73,7 @@ async function mountHarness(options: {
 
 	Object.defineProperty(win, "localStorage", { configurable: true, writable: true, value: storage });
 	Object.defineProperty(win, "navigator", { configurable: true, writable: true, value: navigatorStub });
+	Object.assign(win, { getComputedStyle: () => ({ getPropertyValue: () => "", overflow: "visible" }) });
 
 	const prototype = win.HTMLElement.prototype;
 	const legacyInputDescriptors = new Map(["attachEvent", "detachEvent"].map((key) => [key, Object.getOwnPropertyDescriptor(prototype, key)]));
@@ -98,6 +99,9 @@ async function mountHarness(options: {
 		Event: win.Event,
 		MouseEvent: win.MouseEvent,
 		CustomEvent: win.CustomEvent,
+		MutationObserver: win.MutationObserver,
+		requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0),
+		cancelAnimationFrame: (id: number) => clearTimeout(id),
 		localStorage: storage,
 		navigator: navigatorStub,
 		fetch: options.fetchImpl,
@@ -176,6 +180,18 @@ async function blurElement(win: Window, el: HTMLElement) {
 	await flush();
 }
 
+async function openExamFocus(doc: Document): Promise<HTMLElement> {
+	const button = doc.querySelector<HTMLButtonElement>('button[aria-label="Open Exam focus"]');
+	assert.ok(button, "Expected Open Exam focus button");
+	await act(async () => {
+		button.click();
+	});
+	await flush();
+	const dialog = doc.querySelector<HTMLElement>('[role="dialog"]');
+	assert.ok(dialog, "Expected Exam focus dialog to open");
+	return dialog;
+}
+
 describe("Exam focus field", () => {
 	// plan 025 part 3: inactive session renders nothing and does not fetch
 	it("inactive session renders no Exam focus field and does not fetch", async () => {
@@ -192,16 +208,19 @@ describe("Exam focus field", () => {
 		assert.equal(h.container.textContent?.trim(), "");
 	});
 
-	// plan 025 part 3: Exam focus textarea is shown also with no files, with verbatim label 'Exam focus' and verbatim placeholder
-	it("renders Exam focus textarea with verbatim label and placeholder when material is null or has no files", async () => {
+	// plan 060 part 1: Exam focus row and pop-up textarea with verbatim placeholder render with no files
+	it("renders Exam focus row and pop-up textarea with verbatim placeholder when material is null or has no files", async () => {
 		let payload: CourseResponse = { material: null, nodes: [] };
 		const h = await mountHarness({
 			fetchImpl: async () => jsonResponse(payload),
 		});
 		assert.equal(h.container.textContent?.includes("Files ("), false);
-		assert.equal(h.container.textContent?.includes("Exam focus"), true);
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea");
-		assert.ok(textarea, "Expected Exam focus textarea when material is null");
+		assert.equal(h.container.textContent?.includes("Exam focus · not set"), true);
+		assert.equal(h.doc.querySelector("textarea"), null);
+
+		const dialog = await openExamFocus(h.doc);
+		const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea");
+		assert.ok(textarea, "Expected Exam focus textarea in pop-up when material is null");
 		assert.equal(textarea.getAttribute("placeholder"), PLACEHOLDER);
 		assert.equal(textarea.value, "");
 
@@ -209,11 +228,11 @@ describe("Exam focus field", () => {
 		h.emitEvent("course-material-changed", { chatId: "chat-1" });
 		await flush();
 		assert.equal(h.container.textContent?.includes("Files ("), false);
-		assert.ok(h.doc.querySelector("textarea"), "Expected Exam focus textarea when files array is empty");
+		assert.ok(dialog.querySelector("textarea"), "Expected Exam focus textarea when files array is empty");
 	});
 
-	// plan 025 part 3: Exam focus textarea appears under the file list
-	it("renders Exam focus textarea under the file list when files exist", async () => {
+	// plan 060 part 1: Exam focus row appears under the file list
+	it("renders Exam focus row under the file list when files exist", async () => {
 		const data: CourseResponse = {
 			material: {
 				files: [
@@ -235,10 +254,11 @@ describe("Exam focus field", () => {
 		const focusIdx = text.indexOf("Exam focus");
 		assert.ok(fileIdx >= 0, "Expected file list item");
 		assert.ok(focusIdx > fileIdx, "Expected Exam focus under the file list");
-		assert.ok(h.doc.querySelector("textarea"));
+		const dialog = await openExamFocus(h.doc);
+		assert.ok(dialog.querySelector("textarea"));
 	});
 
-	// plan 025 part 3: loads from the course GET
+	// plan 060 part 1: loads from the course GET and updates untouched draft on course-material-changed
 	it("loads Exam focus from the course GET and updates on course-material-changed", async () => {
 		let payload: CourseResponse = {
 			material: {
@@ -253,7 +273,8 @@ describe("Exam focus field", () => {
 			chatId: "chat-1",
 			fetchImpl: async () => jsonResponse(payload),
 		});
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea");
+		const dialog = await openExamFocus(h.doc);
+		const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea");
 		assert.ok(textarea);
 		assert.equal(textarea.value, "Oral exam; draw block diagrams.");
 
@@ -271,8 +292,8 @@ describe("Exam focus field", () => {
 		assert.equal(textarea.value, "Focus on derivations.");
 	});
 
-	// plan 025 part 3: saves on blur via the PATCH and shows 'Saved'
-	it("saves on blur via PATCH /api/chats/:id/course and shows Saved", async () => {
+	// plan 060 part 1: Save PATCHes /api/chats/:id/course and closes
+	it("saves on Save via PATCH /api/chats/:id/course and closes", async () => {
 		const patches: Array<{ url: string; body: unknown }> = [];
 		const h = await mountHarness({
 			chatId: "chat-focus",
@@ -285,21 +306,25 @@ describe("Exam focus field", () => {
 				return jsonResponse({ material: null, nodes: [] });
 			},
 		});
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea")!;
+		const dialog = await openExamFocus(h.doc);
+		const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
 		assert.ok(textarea);
 
 		await setTextareaValue(h.win, textarea, "Prove every lemma.");
-		assert.equal(patches.length, 0, "Does not PATCH before blur");
+		assert.equal(patches.length, 0, "Does not PATCH before Save");
 
-		await blurElement(h.win, textarea);
+		await act(async () => {
+			findButtonByText(h.doc, "Save").click();
+		});
+		await flush();
 		assert.deepEqual(patches, [
 			{ url: "/api/chats/chat-focus/course", body: { examFocus: "Prove every lemma." } },
 		]);
-		assert.equal(h.container.textContent?.includes("Saved"), true);
+		assert.equal(h.doc.querySelector('[role="dialog"]'), null);
 	});
 
-	// plan 025 part 3: clearing Exam focus saves empty string on blur via PATCH and shows 'Saved'
-	it("clearing Exam focus and blurring sends empty examFocus via PATCH and shows Saved", async () => {
+	// plan 060 part 1: clearing Exam focus and clicking Save sends empty examFocus via PATCH and closes
+	it("clearing Exam focus and clicking Save sends empty examFocus via PATCH and closes", async () => {
 		const patches: Array<{ url: string; body: unknown }> = [];
 		const h = await mountHarness({
 			chatId: "chat-clear",
@@ -315,19 +340,23 @@ describe("Exam focus field", () => {
 				});
 			},
 		});
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea")!;
+		const dialog = await openExamFocus(h.doc);
+		const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
 		assert.equal(textarea.value, "Old focus");
 
 		await setTextareaValue(h.win, textarea, "");
-		await blurElement(h.win, textarea);
+		await act(async () => {
+			findButtonByText(h.doc, "Save").click();
+		});
+		await flush();
 		assert.deepEqual(patches, [
 			{ url: "/api/chats/chat-clear/course", body: { examFocus: "" } },
 		]);
-		assert.equal(h.container.textContent?.includes("Saved"), true);
+		assert.equal(h.doc.querySelector('[role="dialog"]'), null);
 	});
 
-	// plan 025 part 3: over the cap the route's error 'Keep it under 1,500 characters.' is shown
-	it("shows the route's error Keep it under 1,500 characters. on 400 and clears it on a subsequent save", async () => {
+	// plan 060 part 1: over the cap the route's error 'Keep it under 1,500 characters.' is shown and pop-up stays open
+	it("shows the route's error Keep it under 1,500 characters. on 400 and closes on a subsequent Save", async () => {
 		let nextStatus = 400;
 		const h = await mountHarness({
 			chatId: "chat-cap",
@@ -339,18 +368,24 @@ describe("Exam focus field", () => {
 				return jsonResponse({ material: null, nodes: [] });
 			},
 		});
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea")!;
+		const dialog = await openExamFocus(h.doc);
+		const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
 		await setTextareaValue(h.win, textarea, "x".repeat(1501));
-		await blurElement(h.win, textarea);
+		await act(async () => {
+			findButtonByText(h.doc, "Save").click();
+		});
+		await flush();
 
-		assert.equal(h.container.textContent?.includes(OVER_CAP_ERROR), true);
-		assert.equal(h.container.textContent?.includes("Saved"), false);
+		assert.equal(dialog.textContent?.includes(OVER_CAP_ERROR), true);
+		assert.ok(h.doc.querySelector('[role="dialog"]'));
 
 		nextStatus = 200;
 		await setTextareaValue(h.win, textarea, "Short focus");
-		await blurElement(h.win, textarea);
+		await act(async () => {
+			findButtonByText(h.doc, "Save").click();
+		});
+		await flush();
 
-		assert.equal(h.container.textContent?.includes(OVER_CAP_ERROR), false);
-		assert.equal(h.container.textContent?.includes("Saved"), true);
+		assert.equal(h.doc.querySelector('[role="dialog"]'), null);
 	});
 });

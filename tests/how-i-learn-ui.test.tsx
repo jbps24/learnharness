@@ -184,9 +184,21 @@ async function mountUi(
 	};
 }
 
-describe("SessionCourseFiles — How I learn panel", () => {
-	// plan 059 part 3: Sidebar panel (above Exam focus) has heading How I learn and shows entries read-only
-	it("renders How I learn heading above Exam focus with read-only entries", async () => {
+async function openHowILearn(doc: Document): Promise<HTMLElement> {
+	const button = doc.querySelector<HTMLButtonElement>('button[aria-label="Open How I learn"]');
+	assert.ok(button, "Expected Open How I learn button");
+	await act(async () => {
+		button.click();
+	});
+	await flush();
+	const dialog = doc.querySelector<HTMLElement>('[role="dialog"]');
+	assert.ok(dialog, "Expected How I learn dialog to open");
+	return dialog;
+}
+
+describe("SessionCourseFiles — How I learn row and pop-up", () => {
+	// plan 060 part 1: Sidebar row (above Exam focus) shows How I learn · on · {n}, and ⓘ opens pop-up with entries
+	it("renders How I learn row above Exam focus and opens pop-up with entries", async () => {
 		const course: CourseResponse = { material: { files: [], methods: [], conflicts: [] }, nodes: [] };
 		const profile: HowILearn = {
 			revision: 1,
@@ -205,16 +217,18 @@ describe("SessionCourseFiles — How I learn panel", () => {
 		});
 
 		const text = h.container.textContent ?? "";
-		const howIdx = text.indexOf("How I learn");
-		const focusIdx = text.indexOf("Exam focus");
-		assert.ok(howIdx >= 0, "Expected How I learn heading");
+		const howIdx = text.indexOf("How I learn · on · 2");
+		const focusIdx = text.indexOf("Exam focus · not set");
+		assert.ok(howIdx >= 0, "Expected How I learn row");
 		assert.ok(focusIdx > howIdx, "Expected How I learn above Exam focus");
-		assert.ok(text.includes("Prefer concrete examples first"));
-		assert.ok(text.includes("Short quizzes after each step"));
+
+		const dialog = await openHowILearn(h.doc);
+		const values = [...dialog.querySelectorAll<HTMLInputElement>("input")].map((i) => i.value);
+		assert.deepEqual(values, ["Prefer concrete examples first", "Short quizzes after each step"]);
 	});
 
-	// plan 059 part 3: Empty list shows Nothing yet. The teacher adds what it learns about how you like to learn, or add your own.
-	it("renders empty state text when the How I learn list is empty", async () => {
+	// plan 060 part 1: Empty list text moves into the pop-up and shows when there are no rows
+	it("renders empty state text inside the How I learn pop-up when the list is empty", async () => {
 		const course: CourseResponse = { material: { files: [], methods: [], conflicts: [] }, nodes: [] };
 		const profile: HowILearn = { revision: 0, entries: [] };
 
@@ -222,15 +236,15 @@ describe("SessionCourseFiles — How I learn panel", () => {
 			fetchImpl: async (input) => (requestUrl(input) === "/api/how-i-learn" ? jsonResponse(profile) : jsonResponse(course)),
 		});
 
-		const text = h.container.textContent ?? "";
+		const dialog = await openHowILearn(h.doc);
 		assert.ok(
-			text.includes("Nothing yet. The teacher adds what it learns about how you like to learn, or add your own."),
-			"Expected empty state text",
+			dialog.textContent?.includes("Nothing yet. The teacher adds what it learns about how you like to learn, or add your own."),
+			"Expected empty state text in pop-up",
 		);
 	});
 
-	// plan 059 part 3: Switch Use in this chat is on by default, off when howILearnOff is true, and PATCHes /api/chats/[id]/course with { howILearn: boolean }
-	it("Use in this chat switch reflects howILearnOff and PATCHes { howILearn }", async () => {
+	// plan 060 part 1: Switch Use in this chat inside the How I learn pop-up reflects howILearnOff and PATCHes /api/chats/[id]/course with { howILearn: boolean }
+	it("Use in this chat switch in pop-up reflects howILearnOff and PATCHes { howILearn }", async () => {
 		let course: CourseResponse = { material: { files: [], methods: [], conflicts: [] }, nodes: [] };
 		const profile: HowILearn = { revision: 1, entries: [{ id: "e1", text: "Go slow" }] };
 		const patches: Array<{ url: string; body: unknown }> = [];
@@ -247,6 +261,7 @@ describe("SessionCourseFiles — How I learn panel", () => {
 			},
 		});
 
+		await openHowILearn(h.doc);
 		const sw = findSwitch(h.doc, "Use in this chat");
 		assert.equal(isSwitchChecked(sw), true, "Switch is on by default");
 
@@ -274,7 +289,7 @@ describe("SessionCourseFiles — How I learn panel", () => {
 		});
 	});
 
-	// plan 059 part 3: The panel re-reads on the how-i-learn-changed event
+	// plan 060 part 1: The row re-reads on the how-i-learn-changed event
 	it("re-reads GET /api/how-i-learn when how-i-learn-changed arrives", async () => {
 		const course: CourseResponse = { material: { files: [], methods: [], conflicts: [] }, nodes: [] };
 		let profile: HowILearn = { revision: 1, entries: [] };
@@ -282,16 +297,16 @@ describe("SessionCourseFiles — How I learn panel", () => {
 		const h = await mountUi(<SessionCourseFiles chatId="chat-1" active={true} />, {
 			fetchImpl: async (input) => (requestUrl(input) === "/api/how-i-learn" ? jsonResponse(profile) : jsonResponse(course)),
 		});
-		assert.ok(h.container.textContent?.includes("Nothing yet."));
+		assert.ok(h.container.textContent?.includes("How I learn · on · 0"));
 
 		profile = { revision: 2, entries: [{ id: "e1", text: "Use analogies" }] };
 		h.emitEvent("how-i-learn-changed", {});
 		await flush();
-		assert.ok(h.container.textContent?.includes("Use analogies"));
+		assert.ok(h.container.textContent?.includes("How I learn · on · 1"));
 	});
 
-	// plan 059 part 3: Panel Edit button opens the How I learn dialog
-	it("clicking Edit in the panel opens the How I learn dialog", async () => {
+	// plan 060 part 1: Panel Open How I learn button opens the How I learn dialog
+	it("clicking Open How I learn in the panel opens the How I learn dialog", async () => {
 		const course: CourseResponse = { material: { files: [], methods: [], conflicts: [] }, nodes: [] };
 		const profile: HowILearn = { revision: 1, entries: [{ id: "e1", text: "Use analogies" }] };
 
@@ -299,13 +314,7 @@ describe("SessionCourseFiles — How I learn panel", () => {
 			fetchImpl: async (input) => (requestUrl(input) === "/api/how-i-learn" ? jsonResponse(profile) : jsonResponse(course)),
 		});
 
-		await act(async () => {
-			findButtonByText(h.container, "Edit").click();
-		});
-		await flush();
-
-		const dialog = h.doc.querySelector('[role="dialog"]');
-		assert.ok(dialog, "Expected dialog to open");
+		const dialog = await openHowILearn(h.doc);
 		assert.ok(dialog.textContent?.includes("How I learn"));
 		assert.ok(dialog.textContent?.includes("Applies to all your chats. A chat's Exam focus wins where they disagree."));
 	});

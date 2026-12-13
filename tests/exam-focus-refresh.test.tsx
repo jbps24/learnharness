@@ -72,6 +72,7 @@ async function mountHarness(options: {
 
 	Object.defineProperty(win, "localStorage", { configurable: true, writable: true, value: storage });
 	Object.defineProperty(win, "navigator", { configurable: true, writable: true, value: navigatorStub });
+	Object.assign(win, { getComputedStyle: () => ({ getPropertyValue: () => "", overflow: "visible" }) });
 
 	const prototype = win.HTMLElement.prototype;
 	const legacyInputDescriptors = new Map(["attachEvent", "detachEvent"].map((key) => [key, Object.getOwnPropertyDescriptor(prototype, key)]));
@@ -97,6 +98,9 @@ async function mountHarness(options: {
 		Event: win.Event,
 		MouseEvent: win.MouseEvent,
 		CustomEvent: win.CustomEvent,
+		MutationObserver: win.MutationObserver,
+		requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0),
+		cancelAnimationFrame: (id: number) => clearTimeout(id),
 		localStorage: storage,
 		navigator: navigatorStub,
 		fetch: options.fetchImpl,
@@ -175,8 +179,28 @@ async function blurElement(win: DomWindow, el: HTMLElement) {
 	await flush();
 }
 
+function findButtonByText(root: ParentNode, needle: string): HTMLButtonElement {
+	const button = [...root.querySelectorAll("button")].find((el) => el.textContent?.trim() === needle)
+		?? [...root.querySelectorAll("button")].find((el) => el.textContent?.includes(needle));
+	assert.ok(button, `Expected button ${JSON.stringify(needle)}`);
+	return button as HTMLButtonElement;
+}
+
+async function openExamFocus(doc: Document): Promise<HTMLElement> {
+	const button = doc.querySelector<HTMLButtonElement>('button[aria-label="Open Exam focus"]');
+	assert.ok(button, "Expected Open Exam focus button");
+	await act(async () => {
+		button.click();
+	});
+	await flush();
+	const dialog = doc.querySelector<HTMLElement>('[role="dialog"]');
+	assert.ok(dialog, "Expected Exam focus dialog to open");
+	return dialog;
+}
+
 describe("Exam focus refresh and save errors", () => {
-	it("keeps typed text on course-material-changed while typing, then updates on later refresh after blur/save", async () => {
+	// plan 060 part 1: edited draft is kept across course-material-changed, and reopening after Save shows the new server value
+	it("keeps typed text on course-material-changed while editing, then shows server value on reopen after Save", async () => {
 		let payload: CourseResponse = {
 			material: {
 				files: [],
@@ -199,7 +223,8 @@ describe("Exam focus refresh and save errors", () => {
 			},
 		});
 
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea");
+		const dialog = await openExamFocus(h.doc);
+		const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea");
 		assert.ok(textarea);
 		assert.equal(textarea.value, "Initial server focus");
 
@@ -215,11 +240,14 @@ describe("Exam focus refresh and save errors", () => {
 		};
 		h.emitEvent("course-material-changed", { chatId: "chat-1" });
 		await flush();
-		assert.equal(textarea.value, "Draft while typing", "Refresh must not overwrite while focused/typing");
+		assert.equal(textarea.value, "Draft while typing", "Refresh must not overwrite edited draft");
 
-		await blurElement(h.win, textarea);
+		await act(async () => {
+			findButtonByText(dialog, "Save").click();
+		});
+		await flush();
 		assert.deepEqual(patches, [{ examFocus: "Draft while typing" }]);
-		assert.equal(h.container.textContent?.includes("Saved"), true);
+		assert.equal(h.doc.querySelector('[role="dialog"]'), null);
 
 		payload = {
 			material: {
@@ -232,41 +260,11 @@ describe("Exam focus refresh and save errors", () => {
 		};
 		h.emitEvent("course-material-changed", { chatId: "chat-1" });
 		await flush();
-		assert.equal(textarea.value, "Server update after save", "Later refresh after blur/save updates to server value");
+		const reopened = await openExamFocus(h.doc);
+		assert.equal(reopened.querySelector<HTMLTextAreaElement>("textarea")?.value, "Server update after save");
 	});
 
-	it("does not overwrite Exam focus on refresh while focused even before any edit", async () => {
-		let payload: CourseResponse = {
-			material: {
-				files: [],
-				methods: [],
-				conflicts: [],
-				examFocus: "Initial focus",
-			},
-			nodes: [],
-		};
-
-		const h = await mountHarness({
-			fetchImpl: async () => jsonResponse(payload),
-		});
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea")!;
-		assert.equal(textarea.value, "Initial focus");
-
-		await focusElement(h.win, textarea);
-		payload = {
-			material: {
-				files: [],
-				methods: [],
-				conflicts: [],
-				examFocus: "Overwriting update",
-			},
-			nodes: [],
-		};
-		h.emitEvent("course-material-changed", { chatId: "chat-1" });
-		await flush();
-		assert.equal(textarea.value, "Initial focus");
-	});
-
+	// plan 060 part 1: in-flight refresh finishing after edit does not overwrite edited draft
 	it("does not overwrite Exam focus if an in-flight refresh finishes after typing started", async () => {
 		let resolveRefresh: ((res: Response) => void) | null = null;
 		let fetchCount = 0;
@@ -286,7 +284,8 @@ describe("Exam focus refresh and save errors", () => {
 			},
 		});
 
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea")!;
+		const dialog = await openExamFocus(h.doc);
+		const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
 		h.emitEvent("course-material-changed", { chatId: "chat-1" });
 		await setTextareaValue(h.win, textarea, "Typed before refresh resolves");
 
@@ -301,6 +300,7 @@ describe("Exam focus refresh and save errors", () => {
 		assert.equal(textarea.value, "Typed before refresh resolves");
 	});
 
+	// plan 060 part 1: network or non-JSON save failure shows Couldn't reach the app. Try again., stays open, and keeps unsaved edits
 	it("shows Couldn't reach the app. Try again. on network or non-JSON save failure and preserves unsaved edits across refresh", async () => {
 		let mode: "network-error" | "non-json" | "ok" = "network-error";
 		let payload: CourseResponse = {
@@ -324,12 +324,16 @@ describe("Exam focus refresh and save errors", () => {
 			},
 		});
 
-		const textarea = h.doc.querySelector<HTMLTextAreaElement>("textarea")!;
+		const dialog = await openExamFocus(h.doc);
+		const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
 		await setTextareaValue(h.win, textarea, "Unsaved edit");
-		await blurElement(h.win, textarea);
+		await act(async () => {
+			findButtonByText(dialog, "Save").click();
+		});
+		await flush();
 
-		assert.equal(h.container.textContent?.includes(REACH_ERROR), true);
-		assert.equal(h.container.textContent?.includes("Saved"), false);
+		assert.equal(dialog.textContent?.includes(REACH_ERROR), true);
+		assert.ok(h.doc.querySelector('[role="dialog"]'));
 
 		payload = {
 			material: {
@@ -346,18 +350,23 @@ describe("Exam focus refresh and save errors", () => {
 
 		mode = "non-json";
 		await setTextareaValue(h.win, textarea, "Second unsaved edit");
-		await blurElement(h.win, textarea);
-		assert.equal(h.container.textContent?.includes(REACH_ERROR), true);
-		assert.equal(h.container.textContent?.includes("Saved"), false);
+		await act(async () => {
+			findButtonByText(dialog, "Save").click();
+		});
+		await flush();
+		assert.equal(dialog.textContent?.includes(REACH_ERROR), true);
+		assert.ok(h.doc.querySelector('[role="dialog"]'));
 
 		h.emitEvent("course-material-changed", { chatId: "chat-1" });
 		await flush();
 		assert.equal(textarea.value, "Second unsaved edit");
 
 		mode = "ok";
-		await blurElement(h.win, textarea);
-		assert.equal(h.container.textContent?.includes(REACH_ERROR), false);
-		assert.equal(h.container.textContent?.includes("Saved"), true);
+		await act(async () => {
+			findButtonByText(dialog, "Save").click();
+		});
+		await flush();
+		assert.equal(h.doc.querySelector('[role="dialog"]'), null);
 
 		payload = {
 			material: {
@@ -370,6 +379,7 @@ describe("Exam focus refresh and save errors", () => {
 		};
 		h.emitEvent("course-material-changed", { chatId: "chat-1" });
 		await flush();
-		assert.equal(textarea.value, "Synced after recovery");
+		const reopened = await openExamFocus(h.doc);
+		assert.equal(reopened.querySelector<HTMLTextAreaElement>("textarea")?.value, "Synced after recovery");
 	});
 });

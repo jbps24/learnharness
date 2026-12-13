@@ -10,6 +10,7 @@ import {
 } from "./course-file-details-dialog.tsx";
 import { fileCategory, fileMaterialKind, filePathLabel, kbdEventForAction } from "@/src/core";
 import type { CourseFile, CourseMaterial, HowILearnEntry } from "@/src/core";
+import { ExamFocusDialog } from "./exam-focus-dialog.tsx";
 import { HowILearnDialog, fetchHowILearn } from "./how-i-learn-dialog.tsx";
 
 interface CourseResponse {
@@ -163,28 +164,12 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 	const [overrides, setOverrides] = useState<Record<string, boolean>>({});
 	const [hint, setHint] = useState<string | null>(null);
 	const [detailsPath, setDetailsPath] = useState<string | null>(null);
-	const [focus, setFocus] = useState("");
-	const [focusStatus, setFocusStatus] = useState<string | null>(null);
-	const [focusError, setFocusError] = useState<string | null>(null);
-	const focusTextareaRef = useRef<HTMLTextAreaElement>(null);
-	const focusFocusedRef = useRef(false);
-	const focusRef = useRef(focus);
-	focusRef.current = focus;
-	const savedFocusRef = useRef<string | null>(null);
 	const activeChatIdRef = useRef(chatId);
 	activeChatIdRef.current = chatId;
 
-	useEffect(() => {
-		focusFocusedRef.current = false;
-		focusRef.current = "";
-		savedFocusRef.current = null;
-		setFocus("");
-		setFocusStatus(null);
-		setFocusError(null);
-	}, [chatId]);
-
 	const [howEntries, setHowEntries] = useState<HowILearnEntry[]>([]);
 	const [howDialogOpen, setHowDialogOpen] = useState(false);
+	const [focusDialogOpen, setFocusDialogOpen] = useState(false);
 	const [switchOverride, setSwitchOverride] = useState<boolean | null>(null);
 	const loadHowILearn = useCallback(async () => {
 		const profile = await fetchHowILearn();
@@ -199,14 +184,6 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 			if (activeChatIdRef.current !== chatId) return;
 			setOverrides({});
 			setSwitchOverride(null);
-			const serverFocus = next.material?.examFocus ?? "";
-			const isFocused = focusFocusedRef.current
-				|| (typeof document !== "undefined" && focusTextareaRef.current !== null && document.activeElement === focusTextareaRef.current);
-			if (!isFocused && (savedFocusRef.current === null || focusRef.current === savedFocusRef.current)) {
-				savedFocusRef.current = serverFocus;
-				focusRef.current = serverFocus;
-				setFocus(serverFocus);
-			}
 			setData(next);
 			setDetailsPath((current) => (current && !next.material?.files.some((f) => f.path === current) ? null : current));
 		} catch {
@@ -313,35 +290,7 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 		}
 	};
 
-	/** Saves the exam focus on blur (plan 025 part 3); shows `Saved` or the route's error. */
-	const saveFocus = async () => {
-		const valueToSave = focusRef.current;
-		const trimmed = valueToSave.trim();
-		setFocusStatus(null);
-		setFocusError(null);
-		if (trimmed === (savedFocusRef.current ?? "").trim()) return;
-		const requestChatId = chatId;
-		try {
-			const res = await fetch(`/api/chats/${requestChatId}/course`, {
-				method: "PATCH",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ examFocus: valueToSave }),
-			});
-			if (activeChatIdRef.current !== requestChatId) return;
-			if (res.ok) {
-				savedFocusRef.current = valueToSave;
-				setFocusStatus("Saved");
-				return;
-			}
-			const body = (await res.json().catch(() => null)) as { error?: string } | null;
-			if (activeChatIdRef.current !== requestChatId) return;
-			setFocusError(body?.error || "Couldn't reach the app. Try again.");
-		} catch {
-			if (activeChatIdRef.current !== requestChatId) return;
-			setFocusError("Couldn't reach the app. Try again.");
-		}
-	};
-
+	const examFocus = data.material?.examFocus ?? "";
 	const howOn = switchOverride ?? !data.material?.howILearnOff;
 	const toggleHowILearn = async () => {
 		const next = !howOn;
@@ -459,49 +408,22 @@ export function SessionCourseFiles({ chatId, active }: { chatId: string; active:
 				</div>
 			)}
 			{hint && <div className="mt-1 text-muted-foreground">{hint}</div>}
-			<div className="mt-2" data-testid="how-i-learn-panel">
-				<div className="flex items-center gap-2">
-					<span className="font-medium text-muted-foreground">How I learn</span>
-					<button type="button" role="switch" aria-checked={howOn} aria-label="Use in this chat"
-						onClick={() => void toggleHowILearn()}
-						className="text-muted-foreground hover:text-foreground">
-						{howOn ? "✓ " : ""}Use in this chat
-					</button>
-					<button type="button" onClick={() => setHowDialogOpen(true)}
-						className="ml-auto rounded-sm px-1 text-muted-foreground hover:text-foreground">
-						Edit
-					</button>
-				</div>
-				{howEntries.length === 0 ? (
-					<p className="text-muted-foreground">Nothing yet. The teacher adds what it learns about how you like to learn, or add your own.</p>
-				) : (
-					<ul className={`list-disc pl-4 ${howOn ? "" : "opacity-50"}`}>
-						{howEntries.map((entry) => <li key={entry.id} className="break-words">{entry.text}</li>)}
-					</ul>
-				)}
-				<HowILearnDialog open={howDialogOpen} onClose={() => setHowDialogOpen(false)} />
+			<div className="mt-2 flex items-center gap-1 text-muted-foreground" data-testid="how-i-learn-panel">
+				<span className="min-w-0 truncate">{`How I learn · ${howOn ? "on" : "off"} · ${howEntries.length}`}</span>
+				<button type="button" aria-label="Open How I learn" onClick={() => setHowDialogOpen(true)}
+					className="shrink-0 hover:text-foreground">
+					<InfoIcon className="size-3" aria-hidden="true" />
+				</button>
+				<HowILearnDialog open={howDialogOpen} onClose={() => setHowDialogOpen(false)}
+					chatSwitch={{ on: howOn, onToggle: () => void toggleHowILearn() }} />
 			</div>
-			<div className="mt-2">
-				<label className="font-medium text-muted-foreground">
-					Exam focus
-					<textarea ref={focusTextareaRef} value={focus} rows={3}
-						placeholder={'What does your examiner focus on? E.g. "Oral exam; every question starts from a block diagram: draw it and explain each block."'}
-						onFocus={() => { focusFocusedRef.current = true; }}
-						onChange={(e) => {
-							const next = e.target.value;
-							focusRef.current = next;
-							setFocus(next);
-							setFocusStatus(null);
-							setFocusError(null);
-						}}
-						onBlur={() => {
-							focusFocusedRef.current = false;
-							void saveFocus();
-						}}
-						className="mt-1 w-full resize-y rounded-md border bg-background p-1.5 font-normal text-foreground" />
-				</label>
-				{focusStatus && <div className="text-muted-foreground">{focusStatus}</div>}
-				{focusError && <div className="text-destructive">{focusError}</div>}
+			<div className="mt-1 flex items-center gap-1 text-muted-foreground">
+				<span className="min-w-0 truncate">{`Exam focus · ${examFocus.trim() ? "set" : "not set"}`}</span>
+				<button type="button" aria-label="Open Exam focus" onClick={() => setFocusDialogOpen(true)}
+					className="shrink-0 hover:text-foreground">
+					<InfoIcon className="size-3" aria-hidden="true" />
+				</button>
+				<ExamFocusDialog open={focusDialogOpen} chatId={chatId} focus={examFocus} onClose={() => setFocusDialogOpen(false)} />
 			</div>
 			{data.material && (
 				<CourseFileDetailsDialog file={files.find((f) => f.path === detailsPath) ?? null}
