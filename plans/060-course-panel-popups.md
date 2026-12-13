@@ -1,6 +1,6 @@
 # 060 — How I learn and Exam focus as pop-ups
 
-Status: **done** 2026-12-13, Part 1 green (light). Built; not installed yet (LearnHarness Local was running).
+Status: **done** 2026-12-13, Part 1 green (light). Installed as LearnHarness Local 2026-12-13.
 
 ## Starting a session on this plan
 
