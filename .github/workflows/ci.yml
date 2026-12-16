@@ -39,9 +39,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Standard macos-15 runners are Apple Silicon (not macos-15-intel).
-          - os: macos-15
-            platform: mac-arm64
+          # Fork (owner, 2026-12-16): no macOS job here. Hosted Mac runners queue for
+          # long stretches; the Mac app is built and verified by fork-release.yml.
           - os: windows-2025
             platform: windows-x64
           - os: ubuntu-24.04
@@ -64,10 +63,7 @@ jobs:
         env:
           NODE_ENV: test
           ELECTRON_RUN_AS_NODE: "1"
-      # Next's type check outgrows Node's default ~2 GB heap on the 7 GB macOS runners.
       - run: npm run build
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
       # Check the fresh trace before any static copying/curation.
       - run: node scripts/smoke-provider-runtime.mjs
       # Plan map labels fit their boxes in real Chrome, in any font (#671).
