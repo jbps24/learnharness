@@ -35,9 +35,8 @@ for (const sideChats of [{}, "x", [null], [false]]) {
 			assert.deepEqual(chatStore.listChats().map(chat => chat.id), [healthy.id]);
 			assert.match(String(logged.mock.calls[0]?.arguments[0]), /\[chat chat_damaged\].*malformed sideChats/);
 		});
-		await t.test("direct and side-resume reads return absence without rewriting", () => {
+		await t.test("direct reads return absence without rewriting", () => {
 			assert.equal(chatStore.getChat(damaged.id), null);
-			assert.equal(chatStore.getSideAntigravityResume(damaged.id, "thread"), undefined);
 			assert.deepEqual(fs.readFileSync(file), bytes);
 		});
 		await t.test("session query and grep count the damaged file as a coverage gap", async () => {

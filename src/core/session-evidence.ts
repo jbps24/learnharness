@@ -1,8 +1,7 @@
 import type { AssistantMessage, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { ChatRecord } from "./contracts/chat.ts";
-import { ANTIGRAVITY_PROVIDER, antigravityPoseErrorId } from "./contracts/antigravity.ts";
 import {
-	nativePoseBlocked, pluginQuestionResultMatches, PRACTICE_CONCLUDE_TOOL, PRACTICE_PROBLEM_TOOL,
+	pluginQuestionResultMatches, PRACTICE_CONCLUDE_TOOL, PRACTICE_PROBLEM_TOOL,
 	SEND_TO_USER_TOOL, sendToUserText, type LhMessage,
 } from "./native-messages.ts";
 import { QUESTION_TOOLS, toolQuestionKind } from "./pending.ts";
@@ -249,13 +248,10 @@ function questionEvidence(call: CallOccurrence): { pose: SessionEvidenceEvent; a
 	return { pose, answer: { ...answer, ...fields, options: renderedOptions(saved.options, order), revealText } };
 }
 
-function cleanCall(call: CallOccurrence, nativeErrors: ReadonlyMap<string, { event: LhMessage; index: number }>): boolean {
-	const { owner, block, result, position } = call;
-	if (owner.stopReason === "aborted" || owner.stopReason === "error" || owner.stopReason === "pending" ||
-		(owner.stopReason === "length" && !result) || block.argumentsError) return false;
-	if (owner.provider !== ANTIGRAVITY_PROVIDER) return true;
-	const terminal = nativeErrors.get(antigravityPoseErrorId(owner.id));
-	return !terminal || terminal.index <= position.messageIndex || !nativePoseBlocked(owner, [terminal.event]);
+function cleanCall(call: CallOccurrence): boolean {
+	const { owner, block, result } = call;
+	return !(owner.stopReason === "aborted" || owner.stopReason === "error" || owner.stopReason === "pending" ||
+		(owner.stopReason === "length" && !result) || block.argumentsError);
 }
 
 function sideEvidence(record: ChatRecord): SideEvidenceMessage[] | null {
@@ -286,10 +282,6 @@ export function projectSessionEvidence(record: ChatRecord): SessionEvidence | nu
 	const sideMessages = sideEvidence(record);
 	if (!sideMessages) return null;
 	const byOwner = occurrences(messages);
-	const nativeErrors = new Map<string, { event: LhMessage; index: number }>();
-	for (const [index, event] of messages.entries()) {
-		if (event.role === "assistant" && event.provider === ANTIGRAVITY_PROVIDER && event.stopReason === "error") nativeErrors.set(event.id, { event, index });
-	}
 	const events: SessionEvidenceEvent[] = [];
 	const resultEvents = new Map<number, SessionEvidenceEvent>();
 	let active: ActiveProblem | undefined;
@@ -306,7 +298,7 @@ export function projectSessionEvidence(record: ChatRecord): SessionEvidence | nu
 					continue;
 				}
 				const call = byOwner.get(m.id)?.get(part);
-				if (!call || !cleanCall(call, nativeErrors)) continue;
+				if (!call || !cleanCall(call)) continue;
 				if (call.block.name === SEND_TO_USER_TOOL) {
 					const prose = sendToUserText(call.block);
 					if (prose && !call.result?.isError) events.push({ ...call.position, ...toolMetadata(call), kind: "tutor_text", text: prose });
