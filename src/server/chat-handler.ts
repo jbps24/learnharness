@@ -53,6 +53,7 @@ import { claimPreparingTurn, type TurnPreparation } from "./turn-preparation.ts"
 import { applyParkedDismissal } from "./dismissal-park.ts";
 import { sideConversationEntries } from "../core/side-chat.ts";
 import { sideChats, type SideChatService } from "./side-chat.ts";
+import { savedSessionMemory } from "./session-query/evidence.ts";
 import { SIDE_CONTEXT_BUDGET_ERROR, sideBudgetRetryDrops, sideContextWindow } from "./side-context-budget.ts";
 import { registerTurn, rememberTurnFailure, unregisterTurn } from "./turn-runs.ts";
 import { persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-service.ts";
@@ -81,7 +82,7 @@ export { detectCourseFileChanges };
 export { resolveSourcePath } from "../agent/tools/fs-shared.ts";
 import { settledTurnResponse } from "./turn-runs.ts";
 import { asAgentMessages, type LhMessage } from "../core/native-messages.ts";
-import { QUESTION_TOOLS } from "../core/pending.ts";
+import { QUERY_SESSIONS_TOOL, QUESTION_TOOLS } from "../core/pending.ts";
 import {
 	ChatInputError,
 	assertPluginQuestionInputAllowed,
@@ -429,6 +430,8 @@ function antigravityGateShape(
 			pluginContributions,
 			engine,
 			toolToggles: effective.agent.tools,
+			// The turn's agent carries the session memory tools; the gate's shape must too.
+			sessionMemory: savedSessionMemory,
 			chatId,
 			promptSwitches: effective.agent.prompts,
 		});
@@ -441,6 +444,7 @@ function antigravityGateShape(
 		instructions: composeInstructions(
 			record.kind === "practice" ? "practice" : teaching ? "teacher" : "prober",
 			effective.agent.prompts,
+			effective.agent.tools[QUERY_SESSIONS_TOOL] !== false,
 		),
 		resume: { chatId, model: engine.model.id },
 	};
@@ -494,12 +498,13 @@ export async function handleChatRequest(
 	buildAgent?: (opts: Omit<AgentBuildOptions, "messages"> & { messages: LhMessage[]; teaching: boolean }) => TeachingAgent,
 	sideContext: Pick<SideChatService, "snapshot"> = sideChats,
 ): Promise<Response> {
-	let body: { chatId?: unknown; input?: unknown };
+	let body: { chatId?: unknown; input?: unknown } | null;
 	try {
 		body = await req.json();
 	} catch {
 		return Response.json({ error: "Invalid JSON body" }, { status: 400 });
 	}
+	if (body === null) return Response.json({ error: "Invalid JSON body" }, { status: 400 });
 	const chatId = typeof body.chatId === "string" ? body.chatId : "";
 	if (!chatId) return Response.json({ error: "Unknown chat" }, { status: 404 });
 	let input: TurnInput;
@@ -1027,9 +1032,8 @@ export async function handleChatInput(
 	// the record's id field strips at the wire in toLlmMessages).
 	// CROSS-STREAM SEAM (P2 reconciliation, 2026-09-19): `toolToggles`
 	// rides the build opts as the user-level DELTA map (absent key =
-	// enabled). The definitive toggleable set is TOGGLEABLE_TOOLS — the
-	// sub-agent JOB tools (research/demo/visual/pdf; adjudicated with the
-	// user: quiz/ask/fs/plan/probe_done are always-on).
+	// enabled). The main-session query port is injected here, never in the
+	// side-chat or background composition paths.
 	if (isSubscriptionProvider(conversation.provider)) requestCycle = new SubscriptionRequestCycle({
 		initialMessages: asAgentMessages(agentMessages),
 		staged: stagedAutomatic ? asAgentMessages(appends) : undefined,
@@ -1090,6 +1094,7 @@ export async function handleChatInput(
 		},
 		onUsage: collectUsage,
 		toolToggles: effective.agent.tools,
+		sessionMemory: savedSessionMemory,
 		// Debug (owner, 2026-10-04): teacher/prober raw provider events under
 		// LH_PROVIDER_EVENTS=1 (provider-events.ts); no-op otherwise.
 		chatId,
@@ -1100,8 +1105,8 @@ export async function handleChatInput(
 	};
 	// PRACTICE BRANCH (owner design, 2026-10-04): a kind:"practice"
 	// session builds the practitioner from turn 1 — no prober→teacher
-	// split, no plan/question/job tools; the whole registry is
-	// problem + conclude. buildAgent stays honored (the test seam is
+	// split, no plan/question tools; problem + conclude and the practice
+	// side-tool registry. buildAgent stays honored (the test seam is
 	// uniform across kinds).
 	const constructed: TeachingAgent = buildAgent
 		? buildAgent({ ...agentOpts, messages: agentMessages, teaching })

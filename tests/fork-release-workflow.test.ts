@@ -149,13 +149,15 @@ describe("fork release workflow", () => {
 		assert.equal(raw.includes("secrets."), false);
 	});
 
-	// plan 041 part 2: package matrix mac-arm64 and linux-x64; version set and plugins:setup before build; --publish always, -c.mac.notarize=false, CSC_IDENTITY_AUTO_DISCOVERY "false"
-	it("packages mac-arm64 and linux-x64 with version set and plugins setup before build and unsigned electron-builder publish", () => {
+	// plan 041 part 2: version set and plugins:setup before build; --publish always, -c.mac.notarize=false, CSC_IDENTITY_AUTO_DISCOVERY "false"
+	// Owner 2026-12-16: hosted Mac runners queue for up to an hour, so GitHub packages Linux only;
+	// scripts/fork-release-mac.sh builds the Mac app locally.
+	it("packages linux-x64 only, with version set and plugins setup before build and unsigned electron-builder publish", () => {
 		const { parsed } = readForkWorkflow();
 		const pkg = parsed.jobs.package;
 		assert.ok(pkg);
 		const platforms = (pkg.strategy?.matrix?.include ?? []).map(entry => entry.platform);
-		assert.deepEqual(platforms, ["mac-arm64", "linux-x64"]);
+		assert.deepEqual(platforms, ["linux-x64"]);
 
 		const pluginsIndex = pkg.steps.findIndex(step => step.run?.includes("npm run plugins:setup"));
 		const setVersionIndex = pkg.steps.findIndex(step => step.run?.includes("npm pkg set version="));
@@ -173,43 +175,74 @@ describe("fork release workflow", () => {
 		assert.equal(builderStep.env?.CSC_IDENTITY_AUTO_DISCOVERY, "false");
 	});
 
-	// Owner 2026-12-06: without a signing identity electron-builder left the Mac bundle with only Electron's
-	// linker stub signature, so downloads showed "damaged" and the self-updater's codesign check refused them.
-	// Fork builds are ad-hoc signed; hardened runtime is off (with it, dyld refuses the ad-hoc Electron framework).
-	it("ad-hoc signs the Mac app without hardened runtime and verifies the signature before publishing", () => {
+	// Owner 2026-12-16: the workflow leaves the draft unpublished; only the Mac script publishes,
+	// so the fork-mac.yml feed never goes live without the Mac app.
+	it("never publishes the draft itself", () => {
 		const { parsed } = readForkWorkflow();
-		const pkg = parsed.jobs.package;
-		assert.ok(pkg);
-		const builderIndex = pkg.steps.findIndex(step => step.run?.includes("electron-builder"));
-		const builderRun = pkg.steps[builderIndex]?.run ?? "";
-		assert.ok(builderRun.includes("-c.mac.identity=-"));
-		assert.ok(builderRun.includes("-c.mac.hardenedRuntime=false"));
-
-		const verifyIndex = pkg.steps.findIndex(step => step.run?.includes("codesign --verify --deep --strict"));
-		assert.ok(verifyIndex > builderIndex, "the signature check runs after electron-builder");
-		const verify = pkg.steps[verifyIndex]!;
-		assert.equal(verify.if, "runner.os == 'macOS'");
-		assert.ok(verify.run!.includes("dist/mac-arm64/LearnHarness.app"));
-	});
-
-	// plan 041 part 2: publish needs draft and package, and its run text names fork-mac.yml and fork-linux.yml.
-	// Owner 2026-12-06: fork builds are full releases marked Latest, never prereleases.
-	it("publishes a full release marked Latest only after draft and package and verifies all required assets and feeds", () => {
-		const { parsed } = readForkWorkflow();
-		const publish = parsed.jobs.publish;
-		assert.ok(publish);
-		assert.deepEqual(publish.needs, ["draft", "package"]);
-		const combinedRun = publish.steps.map(step => step.run ?? "").join("\n");
-		assert.ok(combinedRun.includes("fork-mac.yml"));
-		assert.ok(combinedRun.includes("fork-linux.yml"));
-		assert.ok(combinedRun.includes("--draft=false --prerelease=false --latest"));
+		assert.deepEqual(Object.keys(parsed.jobs), ["draft", "package"]);
+		const runs = Object.values(parsed.jobs).flatMap(job => job.steps.map(step => step.run ?? ""));
+		for (const run of runs) assert.doesNotMatch(run, /gh release edit|--draft=false/);
 	});
 
 	// Owner 2026-12-06: no step of the fork release marks a release as a prerelease.
 	it("never creates or publishes a prerelease", () => {
 		const { parsed } = readForkWorkflow();
 		const runs = Object.values(parsed.jobs).flatMap(job => job.steps.map(step => step.run ?? ""));
-		for (const run of runs) assert.doesNotMatch(run, /--prerelease(?!=false)/);
+		for (const run of [...runs, readMacScript()]) assert.doesNotMatch(run, /--prerelease(?!=false)/);
+	});
+});
+
+function readMacScript(): string {
+	return readFileSync(new URL("../scripts/fork-release-mac.sh", import.meta.url), "utf8");
+}
+
+/** The index of the first line containing `needle`, or -1. */
+function lineOf(script: string, needle: string): number {
+	return script.split("\n").findIndex(line => line.includes(needle) && !line.trimStart().startsWith("#"));
+}
+
+describe("fork release Mac script (owner, 2026-12-16)", () => {
+	it("builds the draft's exact commit in a fresh worktree, with version set and plugins setup before the build", () => {
+		const script = readMacScript();
+		assert.ok(lineOf(script, "targetCommitish") >= 0, "reads the draft's commit");
+		assert.ok(lineOf(script, 'worktree add --quiet --detach "$WT" "$SHA"') >= 0);
+		const ci = lineOf(script, "npm ci");
+		const plugins = lineOf(script, "npm run plugins:setup");
+		const version = lineOf(script, 'npm pkg set version="$VERSION"');
+		const build = lineOf(script, "npm run build");
+		assert.ok(ci >= 0 && plugins > ci && version > ci);
+		assert.ok(plugins < build && version < build);
+		const order = ["node scripts/smoke-provider-runtime.mjs", "node scripts/build-server.mjs", "node scripts/smoke-server.mjs --electron", "npx electron-builder"]
+			.map(step => lineOf(script, step));
+		assert.ok(order.every((index, i) => index > build && (i === 0 || index > order[i - 1]!)), "the same steps, in order, after the build");
+	});
+
+	// Owner 2026-12-06: without a signing identity electron-builder left the Mac bundle with only Electron's
+	// linker stub signature, so downloads showed "damaged" and the self-updater's codesign check refused them.
+	// Fork builds are ad-hoc signed; hardened runtime is off (with it, dyld refuses the ad-hoc Electron framework).
+	it("ad-hoc signs the Mac app without hardened runtime and verifies the signature before publishing", () => {
+		const script = readMacScript();
+		const builder = lineOf(script, "npx electron-builder");
+		const builderLine = script.split("\n")[builder]!;
+		for (const flag of ["--mac --arm64", "--publish always", "-c.mac.notarize=false", "-c.mac.identity=-", "-c.mac.hardenedRuntime=false"]) {
+			assert.ok(builderLine.includes(flag), flag);
+		}
+		assert.match(script, /CSC_IDENTITY_AUTO_DISCOVERY=false \\\n\s*npx electron-builder/);
+		const verify = lineOf(script, "codesign --verify --deep --strict --verbose=2 dist/mac-arm64/LearnHarness.app");
+		assert.ok(verify > builder, "the signature check runs after electron-builder");
+		assert.ok(verify < lineOf(script, "gh release edit"), "and before publishing");
+	});
+
+	// plan 041 part 2 + owner 2026-12-06: publish only with every asset and both feeds, as a full release marked Latest.
+	it("publishes a full release marked Latest only after every asset and both feeds are on the draft", () => {
+		const script = readMacScript();
+		for (const name of ["-arm64.dmg", "-arm64-mac.zip", "-arm64-mac.zip.blockmap", ".AppImage", ".deb", "fork-mac.yml", "fork-linux.yml"]) {
+			assert.ok(script.includes(name), name);
+		}
+		const publish = lineOf(script, "gh release edit");
+		assert.ok(script.split("\n")[publish]!.includes("--draft=false --prerelease=false --latest"));
+		assert.ok(lineOf(script, "missing_assets)") >= 0 && lineOf(script, "missing_assets)") < publish, "waits for missing assets first");
+		assert.ok(lineOf(script, 'IS_DRAFT" != true') >= 0, "refuses an already published release");
 	});
 });
 

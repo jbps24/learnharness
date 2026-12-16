@@ -24,7 +24,7 @@ function safeId(chatId: string): string {
 }
 
 function workspaceDir(chatId: string): string {
-	return path.join(AGY_WORKSPACES_DIR, safeId(chatId));
+	return path.join(/* turbopackIgnore: true */ AGY_WORKSPACES_DIR, safeId(chatId));
 }
 
 function ensureWorkspaceDir(chatId: string): string {
@@ -37,15 +37,15 @@ function ensureWorkspaceDir(chatId: string): string {
 
 /** The link file lives inside the chat's workspace folder (<DATA_ROOT>/agy/<chatId>/link.json). */
 function linkFile(chatId: string): string {
-	return path.join(workspaceDir(chatId), "link.json");
+	return path.join(/* turbopackIgnore: true */ workspaceDir(chatId), "link.json");
 }
 
 /** The chat's fixed workspace folder (0700), created with an empty MCP config. */
 export function workspaceFor(chatId: string): string {
 	const dir = ensureWorkspaceDir(chatId);
-	const agents = path.join(dir, ".agents");
+	const agents = path.join(/* turbopackIgnore: true */ dir, ".agents");
 	fs.mkdirSync(agents, { recursive: true, mode: 0o700 });
-	const mcp = path.join(agents, "mcp_config.json");
+	const mcp = path.join(/* turbopackIgnore: true */ agents, "mcp_config.json");
 	if (!fs.existsSync(mcp)) fs.writeFileSync(mcp, JSON.stringify({ mcpServers: {} }), { mode: 0o600 });
 	fs.chmodSync(mcp, 0o600);
 	return dir;

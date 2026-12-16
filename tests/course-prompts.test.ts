@@ -58,12 +58,13 @@ describe("course-prompts", () => {
 		assert.ok(headingIndex < sentenceIndex);
 	});
 
-	// plan 007 part 5: practice/00-base.md appends the Course methods paragraph after The side tools.
-	it("appends the Course methods paragraph after The side tools in the practice prompt", () => {
+	// plan 007 part 5: practice/00-base.md appends the Course methods paragraph after the files paragraph
+	// (upstream 0.9 renamed "The side tools." to "Files and images.").
+	it("appends the Course methods paragraph after Files and images in the practice prompt", () => {
 		const prompt = composeInstructions("practice");
-		const sideToolsIndex = prompt.indexOf("**The side tools.**");
+		const sideToolsIndex = prompt.indexOf("**Files and images.**");
 		const courseMethodsIndex = prompt.indexOf(PRACTICE_PARAGRAPH);
-		assert.ok(sideToolsIndex !== -1, "expected The side tools. section");
+		assert.ok(sideToolsIndex !== -1, "expected Files and images. section");
 		assert.ok(courseMethodsIndex !== -1, "expected Course methods paragraph");
 		assert.ok(sideToolsIndex < courseMethodsIndex);
 	});

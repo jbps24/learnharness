@@ -65,7 +65,11 @@ const STORAGE_KEY = "lh:sidebar-open";
 import type { ChatGPTControlBridge, NativeSubscriptionControlBridge } from "@/src/core";
 import type { UpdateState } from "@/components/settings/update-settings.tsx";
 import { FilePathDropZone } from "@/components/file-path-drop-zone";
+import type { DesktopUIPreferences } from "@/components/ui-preferences";
 import { DEFAULT_SIDEBAR_SHARE, SIDEBAR_AUTOCLOSE, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, shareFor, sidebarWidth } from "@/components/sidebar-width";
+
+// The right panel sizes the window against the same threshold.
+export { SIDEBAR_AUTOCLOSE };
 
 const SHARE_KEY = "lh:sidebar-share";
 const KEY_STEP = 16;
@@ -89,12 +93,15 @@ declare global {
 			openFormulaFile?: (chatId: string) => Promise<void>;
 			/** Open only the app-owned community plugins directory. */
 			openPluginsFolder?: () => Promise<void>;
+			/** Host-owned device UI preferences. Not a plugin API. */
+			uiPreferences?: DesktopUIPreferences;
 			/** External Next desktop-dev uses the server's web connections. */
 			subscriptionTransport?: "desktop" | "web";
 			openSubscriptionBrowser?: (action: string) => Promise<void>;
 			chatgpt?: ChatGPTControlBridge;
 			subscriptions?: NativeSubscriptionControlBridge;
-			expandWindow: () => void;
+			/** Optional minimum viewport width in CSS pixels; no argument keeps the sidebar behavior. */
+			expandWindow: (minimumCssWidth?: number) => void;
 			/** Native chrome follows the active theme (theme wave): main sets
 			 *  themeSource and repaints the window background / overlay. */
 			setAppearance?: (a: { mode: ThemeMode; background: string }) => void;
@@ -115,8 +122,9 @@ declare global {
 	}
 }
 
-const SidebarContext = createContext<{ open: boolean; toggle: () => void }>({
+const SidebarContext = createContext<{ open: boolean; requestedOpen: boolean; toggle: () => void }>({
 	open: false,
+	requestedOpen: false,
 	toggle: () => {},
 });
 
@@ -128,7 +136,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	useEffect(() => {
 		const bridge = window.lh?.chatgpt;
 		if (!bridge) return;
-		const off = bridge.onChange(() => notifySettingsSaved("keys"));
+		const off = bridge.onChange((notifyCatalogReaders) => {
+			if (notifyCatalogReaders !== false) notifySettingsSaved("keys");
+		});
 		notifySettingsSaved("keys"); // cover changes missed before this root-lifetime subscription
 		return off;
 	}, []);
@@ -211,11 +221,21 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, [toggle]);
 
 	return (
-		<SidebarContext.Provider value={{ open: open && !narrow, toggle }}>
+		<SidebarContext.Provider value={{ open: open && !narrow, requestedOpen: open, toggle }}>
 			{/* transitions gated on mount: no slide-in flash on page load */}
 			<div className={cn("flex h-dvh", mounted && "[&_.sidebar-motion]:transition-[width,margin,opacity]")}>{children}</div>
 		</SidebarContext.Provider>
 	);
+}
+
+const sidebarToggleFootprint = (open: boolean) => cn("sidebar-motion h-9 shrink-0 duration-200",
+	open ? "w-0 -mr-3" : "w-9 mr-0 lh-closed-toggle");
+
+/** Reserve the toggle's animated width and native traffic-light gutter
+ * in a separate paint layer without adding a second control or drag mask. */
+export function SidebarToggleSpacer() {
+	const { open } = useSidebar();
+	return <span aria-hidden="true" className={sidebarToggleFootprint(open)} />;
 }
 
 /** Hamburger for page headers — only visible when the sidebar is closed.
@@ -233,12 +253,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 export function SidebarToggle() {
 	const { open, toggle } = useSidebar();
 	return (
-		<span
-			className={cn(
-				"sidebar-motion lh-no-drag relative flex h-9 shrink-0 overflow-hidden duration-200",
-				open ? "w-0 -mr-3" : "w-9 mr-0 lh-closed-toggle",
-			)}
-		>
+		<span className={cn(sidebarToggleFootprint(open), "lh-no-drag relative flex overflow-hidden")}>
 			<Hint label="Open sidebar" action="toggle-sidebar">
 			<Button
 				variant="ghost"
@@ -1160,7 +1175,10 @@ export function SessionsSidebar() {
 				    highlights run to the edge; it shows while scrolling/hovering. */}
 				<OverlayScrollArea scrollRef={listRef} data-testid="session-list" className="flex flex-col" {...folderDrop.containerProps}>
 					{(creatingFolder?.parentId === null || (rows !== null && rows.length > 0)) && (
-						<div data-testid="session-rows">
+						// isolate: the folder rules sit at z-10 above the rows; keep that
+						// inside this list so they don't paint over a floating side question
+						// dragged over the sidebar.
+						<div data-testid="session-rows" className="isolate">
 							{creatingFolder?.parentId === null && (
 								<NewFolderRow depth={0} compact={compactSessionList} onDone={() => setCreatingFolder(null)}
 									onCreate={(name) => changeFolders({ action: "create-folder", name, parentId: null })} />

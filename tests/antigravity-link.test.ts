@@ -44,10 +44,12 @@ function listFiles(dir: string): string[] {
 
 /** The plan fixes no link file name or place: find it as the file writeLink adds to the store. */
 function writeAndLocateLink(chatId: string, link: { conversationId: string; fingerprint: string }): string {
-	workspaceFor(chatId);
-	const before = new Set(listFiles(AGY_WORKSPACES_DIR));
+	// Look only inside this chat's workspace: other test files run agy turns
+	// in the same data folder at the same time.
+	const workspace = workspaceFor(chatId);
+	const before = new Set(listFiles(workspace));
 	writeLink(chatId, link);
-	const added = listFiles(AGY_WORKSPACES_DIR).filter((file) => !before.has(file));
+	const added = listFiles(workspace).filter((file) => !before.has(file));
 	assert.equal(added.length, 1, `expected writeLink to add exactly one file, got ${added.join(", ")}`);
 	return added[0]!;
 }

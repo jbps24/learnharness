@@ -42,6 +42,18 @@ describe("floating/docked raw side conversation", () => {
 		assert.ok(doc.querySelector('[aria-label="Stop side answer"]'));
 		assert.equal(doc.querySelector('textarea')!.hasAttribute("disabled"), false);
 	});
+	it("repairs only the arriving helper reply, not finished or stopped history", () => {
+		const text = "a **bold";
+		const reply = { id: "partial", role: "assistant" as const, text, at: "" };
+		const live = render({ ...state, messages: [...state.messages, reply], answering: true, streamText: text });
+		assert.equal(live.querySelector('[data-testid="side-streaming-answer"] strong')?.textContent, "bold");
+		assert.equal(live.querySelectorAll('[data-testid="side-helper-message"] strong').length, 0);
+		assert.equal([...live.querySelectorAll('[data-testid="side-helper-message"]')].at(-1)?.textContent, text);
+		const stopped = render({ ...state, messages: [...state.messages, { ...reply, stopped: true }] });
+		assert.equal(stopped.querySelector('[data-testid="side-streaming-answer"]'), null);
+		assert.equal(stopped.querySelectorAll('[data-testid="side-helper-message"] strong').length, 0);
+		assert.ok(stopped.body.textContent?.includes(text));
+	});
 	it("can return a docked conversation to its floating window", () => {
 		const doc = render({ ...state, mode: "panel" });
 		assert.ok(doc.querySelector('[aria-label="Float side conversation"]'));
@@ -71,7 +83,16 @@ describe("floating/docked raw side conversation", () => {
 describe("side entry points", () => {
 	it("has one quiet selection Ask action, independent of whether a companion is already open", () => {
 		const actions = createSideQuestionActions({ open() {} });
-		assert.deepEqual(actions.map((action) => action.label), ["Ask"]);
-		assert.equal(actions[0]!.visible({ messageId: "lesson", range: render().createRange(), selector: { text: "Words", start: 0, end: 5, prefix: "", suffix: "" } }), true);
+		assert.deepEqual(actions.map((action) => action.name), ["Ask"]);
+		const doc = render();
+		assert.deepEqual(actions[0]!.availability({ viewport: doc.body, messageId: "lesson", range: doc.createRange(), selector: { text: "Words", start: 0, end: 5, prefix: "", suffix: "" } }), { disabledLabel: null, busy: false });
+	});
+	it("the shared action preserves Ask's exact live range anchor and canonical passage", () => {
+		const range = {} as Range;
+		const capture = { viewport: render().body, messageId: "lesson", range: { cloneRange: () => range } as Range, selector: { text: "Words", start: 3, end: 8, prefix: "A: ", suffix: "." } };
+		const opened: unknown[] = [];
+		const ask = createSideQuestionActions({ open: args => opened.push(args) })[0]!;
+		assert.equal(ask.invoke(capture), true);
+		assert.deepEqual(opened, [{ anchor: { kind: "range", range }, passage: { text: "Words", sourceMessageId: "lesson", selector: { start: 3, end: 8, prefix: "A: ", suffix: "." } } }]);
 	});
 });

@@ -105,13 +105,13 @@ export function createAntigravityStream(run: RunAntigravity = (binary, args, opt
 					workdir = workspaceFor(chatId);
 				} else {
 					workdir = tempDir = await mkdtemp(join(tmpdir(), "learnharness-agy-"));
-					await mkdir(join(workdir, ".agents"));
+					await mkdir(join(/* turbopackIgnore: true */ workdir, ".agents"));
 					// Workspace MCP configuration prevents automatic project server imports.
-					await writeFile(join(workdir, ".agents", "mcp_config.json"), '{"mcpServers":{}}', { mode: 0o600 });
+					await writeFile(join(/* turbopackIgnore: true */ workdir, ".agents", "mcp_config.json"), '{"mcpServers":{}}', { mode: 0o600 });
 				}
 				const input = toClaudeInput(context.messages);
 				const conversation = context.messages.filter((m) => m.role !== "system");
-				const imagePath = (index: number, ext: string) => join(workdir, `input-${index}.${ext}`);
+				const imagePath = (index: number, ext: string) => join(/* turbopackIgnore: true */ workdir, `input-${index}.${ext}`);
 				// Resume the chat's agy conversation only when it was built from exactly this
 				// model, system prompt, tools and message prefix. The message after the prefix
 				// is agy's own reply, so only what follows it is sent.
@@ -131,7 +131,7 @@ export function createAntigravityStream(run: RunAntigravity = (binary, args, opt
 						staged.push(image.path);
 						await writeFile(image.path, Buffer.from(image.data, "base64"), { mode: 0o600 });
 					}
-					const promptFile = join(workdir, "request.txt");
+					const promptFile = join(/* turbopackIgnore: true */ workdir, "request.txt");
 					staged.push(promptFile);
 					await writeFile(promptFile, built.prompt, { mode: 0o600 });
 					return built;
