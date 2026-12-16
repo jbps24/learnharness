@@ -18,3 +18,4 @@ export * from "./contracts/probe.ts";
 export * from "./contracts/models.ts";
 export * from "./contracts/course.ts";
 export * from "./contracts/formula-sheet.ts";
+export type * from "./contracts/model-catalog-http.ts";

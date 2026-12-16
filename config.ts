@@ -144,6 +144,9 @@ export const THEMES_DIR = path.join(/* turbopackIgnore: true */ DATA_ROOT, "them
 /** Antigravity (plan 019): one fixed workspace folder per chat, deleted with the chat. */
 export const AGY_WORKSPACES_DIR = path.join(/* turbopackIgnore: true */ DATA_ROOT, "agy");
 
+/** Explicitly downloaded speech models; never packaged with the app. */
+export const DICTATION_MODELS_DIR = path.join(/* turbopackIgnore: true */ DATA_ROOT, "dictation", "models");
+
 /**
  * THE AUTH/KEY STORE (auth-keys wave, 2026-09-19): BYOK provider keys in a
  * flat {VAR: value} JSON map — the SAME file the Electron app has always

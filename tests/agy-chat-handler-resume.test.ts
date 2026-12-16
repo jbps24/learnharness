@@ -35,6 +35,7 @@ const { graphToolsEnabled } = await import("../src/core/settings-resolution.ts")
 const { ANTIGRAVITY_PROVIDER } = await import("../src/core/contracts/antigravity.ts");
 const { newUserMessage, toLlmMessages } = await import("../src/core/index.ts");
 import type { LhMessage } from "../src/core/index.ts";
+import { savedSessionMemory } from "../src/server/session-query/evidence.ts";
 
 const createdWorkspaces: string[] = [];
 function trackChat(chatId: string): string {
@@ -118,6 +119,7 @@ function agentShapeFor(
 		engine,
 		pluginContributions,
 		toolToggles: effective.agent.tools,
+		sessionMemory: savedSessionMemory,
 		promptSwitches: effective.agent.prompts,
 	};
 	const graphOn = graphToolsEnabled(effective);

@@ -61,6 +61,10 @@ function writeChat(record: ChatRecord): void {
 	writeFileAtomicSync(chatFile(record.id), JSON.stringify({ ...record, version: CURRENT_CHAT_VERSION }, null, "\t"), { allowInPlaceFallback: true });
 }
 
+function isJsonObject(value: unknown): value is object {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function getChat(id: string): ChatRecord | null {
 	let parsed: unknown;
 	try {
@@ -68,15 +72,98 @@ function getChat(id: string): ChatRecord | null {
 	} catch {
 		return null;
 	}
+	if (!isJsonObject(parsed)) {
+		console.error(`[chat ${id}] expected a JSON object — refusing to read it`);
+		return null;
+	}
 	// Honest refusal (owner ruling 2026-10-10): a record stamped NEWER than
 	// this build (the downgrade scenario) reads as absent, never misparsed —
 	// the next read-modify-write must not rewrite what it doesn't understand.
-	const v = (parsed as { version?: unknown }).version;
+	const v = "version" in parsed ? parsed.version : undefined;
 	if (typeof v === "number" && v > CURRENT_CHAT_VERSION) {
 		console.error(`[chat ${id}] record stamped with schema version ${v} > ${CURRENT_CHAT_VERSION} — this app build is older; refusing to read it`);
 		return null;
 	}
-	return parsed as ChatRecord;
+	const record = parsed as ChatRecord;
+	// Refuse malformed side threads before letting a
+	// read-modify-write silently persist a damaged record.
+	const { sideChats } = record;
+	if (sideChats !== undefined && (!Array.isArray(sideChats) || !sideChats.every(thread =>
+		isJsonObject(thread) && Array.isArray(thread.messages) && thread.messages.every(isJsonObject)
+	))) {
+		console.error(`[chat ${id}] malformed sideChats: expected thread objects with arrays of message objects — refusing to read it`);
+		return null;
+	}
+	return record;
+}
+
+/** Read canonical saved records for session evidence, without the list view's
+ * mkdir, UI folds, or second read. Null is a coverage gap, not an empty chat.
+ * Do not follow links to other files or read anything named in a record. */
+export async function* readSavedChatsForEvidence(
+	maxFileBytes: number,
+	signal: AbortSignal,
+	options?: { sessionId?: string; ordered?: boolean },
+): AsyncGenerator<ChatRecord | null> {
+	signal.throwIfAborted();
+	let directory: fs.Dir;
+	try {
+		const info = await fs.promises.lstat(/* turbopackIgnore: true */ PATHS.chats);
+		if (!info.isDirectory()) throw new Error("Saved sessions path is not a directory");
+		directory = await fs.promises.opendir(/* turbopackIgnore: true */ PATHS.chats);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+		throw error;
+	}
+	async function* candidates() {
+		for await (const entry of directory) {
+			signal.throwIfAborted();
+			if (!entry.name.endsWith(".json")) continue;
+			const id = entry.name.slice(0, -5);
+			if (options?.sessionId === undefined || id === options.sessionId) yield { id, isFile: entry.isFile() };
+		}
+	}
+	// Grep exposes source order and can stop at its hit cap. Sort IDs before
+	// reading bodies, so first matches don't depend on directory enumeration.
+	const entries = options?.ordered
+		? (await Array.fromAsync(candidates())).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+		: candidates();
+	for await (const { id, isFile } of entries) {
+		signal.throwIfAborted();
+		yield isFile && /^[A-Za-z0-9_-]+$/.test(id) ? await readEvidenceFile(id, maxFileBytes, signal) : null;
+	}
+}
+
+async function readEvidenceFile(id: string, maxFileBytes: number, signal: AbortSignal): Promise<ChatRecord | null> {
+	try {
+		const file = await fs.promises.open(/* turbopackIgnore: true */ chatFile(id), fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+		try {
+			const stat = await file.stat();
+			if (!stat.isFile() || stat.size > maxFileBytes) return null;
+			const bytes = Buffer.allocUnsafe(stat.size + 1);
+			let length = 0;
+			while (length < bytes.length) {
+				signal.throwIfAborted();
+				const { bytesRead } = await file.read(bytes, length, bytes.length - length, length);
+				if (!bytesRead) break;
+				length += bytesRead;
+			}
+			// Store writes normally rename. An in-place change in length is not
+			// a complete observation and must not grow an unbounded allocation.
+			if (length !== stat.size) return null;
+			signal.throwIfAborted();
+			const record = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, length))) as ChatRecord | null;
+			if (!record || record.id !== id || typeof record.title !== "string" || typeof record.createdAt !== "string" ||
+				typeof record.updatedAt !== "string" || !Array.isArray(record.messages) ||
+				(record.version !== undefined && (!Number.isInteger(record.version) || record.version < 1 || record.version > CURRENT_CHAT_VERSION))) return null;
+			return record;
+		} finally {
+			await file.close();
+		}
+	} catch {
+		signal.throwIfAborted();
+		return null;
+	}
 }
 
 function listChats(): ChatSummary[] {
@@ -85,14 +172,18 @@ function listChats(): ChatSummary[] {
 		return fs
 			.readdirSync(/* turbopackIgnore: true */ PATHS.chats)
 			.filter((f) => f.endsWith(".json"))
-			.map((f) => getChat(f.slice(0, -5)))
-			.filter((r): r is ChatRecord => r !== null)
-			.map(({ messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, formulaSheet, ...summary }) => {
-				// Per-record isolation (Wave B): a record whose messages fail the
-				// projection (e.g. pre-Wave-B UIMessage-format scratch — the
-				// zero-back-compat wipe makes these "corrupt") must not blank the
-				// whole sidebar — same isolation getChat's per-file catch gives.
+			.map((f) => {
+				const id = f.slice(0, -5);
+				// Neither reading one record nor projecting its messages may
+				// blank the whole sidebar.
 				try {
+					const record = getChat(id);
+					if (!record) return null;
+					if (typeof record.updatedAt !== "string") {
+						console.error(`[chat ${id}] expected updatedAt to be a string — skipping summary`);
+						return null;
+					}
+					const { messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, formulaSheet, ...summary } = record;
 					return {
 						// turns and extractions stay out of the list payload (list =
 						// summaries; usage aggregates ride the full record, the picker
@@ -126,7 +217,7 @@ function listChats(): ChatSummary[] {
 						pendingProblem: activeProblemOf(messages) !== null,
 					};
 				} catch (err) {
-					console.error(`[chat ${summary.id}] summary projection failed:`, err);
+					console.error(`[chat ${id}] summary read or projection failed:`, err);
 					return null;
 				}
 			})

@@ -1,5 +1,5 @@
-import { modelCatalog, refreshAntigravityModels, refreshConnectionCatalog, refreshModelCatalog } from "@/src/server";
-import type { ModelCatalogRefreshOutcome, ModelCatalogRefreshResponse } from "@/src/core";
+import { modelCatalogHttp, refreshAntigravityModels, refreshConnectionCatalog, refreshModelCatalog } from "@/src/server";
+import type { ModelCatalogHttpRefreshResponse, ModelCatalogRefreshOutcome } from "@/src/core";
 
 const headers = { "Cache-Control": "no-store" };
 
@@ -10,8 +10,10 @@ const headers = { "Cache-Control": "no-store" };
  * metadata; the existing connection catalogs still refresh independently.
  */
 export async function GET() {
-	await refreshConnectionCatalog();
-	return Response.json(modelCatalog(), { headers });
+	// This response already refreshes its catalog readers. Still publish connection
+	// status/authority changes, but don't invalidate the read that requested them.
+	await refreshConnectionCatalog(undefined, { notifyCatalogReaders: false });
+	return Response.json(modelCatalogHttp(), { headers });
 }
 
 /** Only this explicit action may contact pi.dev. The API Proxy guards it. */
@@ -25,5 +27,5 @@ export async function POST() {
 	else if (used.every((state) => state === "failed")) {
 		return Response.json({ error: "Model catalog refresh failed" }, { status: 502, headers });
 	} else outcome = used.includes("updated") ? "updated" : "unchanged";
-	return Response.json({ outcome, catalog: modelCatalog() } satisfies ModelCatalogRefreshResponse, { headers });
+	return Response.json({ outcome, catalog: modelCatalogHttp() } satisfies ModelCatalogHttpRefreshResponse, { headers });
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { DispatchCard } from "@/components/artifacts/dispatch-card";
+import { DispatchCard, showsToolDispatch } from "@/components/artifacts/dispatch-card";
 import type { ArtifactPartProps } from "@/src/core";
 
 export { svgNaturalWidth, VisualOutputCard } from "@/components/artifacts/visual-output-card";
@@ -17,6 +17,6 @@ export { svgNaturalWidth, VisualOutputCard } from "@/components/artifacts/visual
  */
 
 export function VisualCard({ part }: ArtifactPartProps) {
-	if (part.state !== "output-available") return null;
+	if (!showsToolDispatch(part)) return null;
 	return <DispatchCard toolCallId={part.toolCallId} kind="visual" />;
 }
