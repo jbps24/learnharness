@@ -89,7 +89,7 @@ const {
 	toLlmMessages,
 } = await import("../src/core/index.ts");
 import type { LhMessage, SideChatThread } from "../src/core/index.ts";
-import { savedSessionMemory } from "../src/server/session-query/evidence.ts";
+const { savedSessionMemory } = await import("../src/server/session-query/evidence.ts");
 
 const HYDROGEN_MODEL = "gemini-4-hydrogen";
 const SONNET_MODEL = "claude-sonnet-5-5";
