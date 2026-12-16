@@ -126,7 +126,7 @@ export function projectedAntigravityRequestBytes(messages: Message[], instructio
  * (image files are counted by a placeholder path of the real path's length). */
 export function antigravityRequestBytes(messages: Message[], systemPrompt: string, tools: Tool[] = []): number {
 	const input = { ...toClaudeInput(messages), systemPrompt, tools };
-	const { prompt } = buildAntigravityPrompt(input, (index, ext) => join(PLACEHOLDER_DIR, `input-${index}.${ext}`));
+	const { prompt } = buildAntigravityPrompt(input, (index, ext) => join(/* turbopackIgnore: true */ PLACEHOLDER_DIR, `input-${index}.${ext}`));
 	return Buffer.byteLength(prompt);
 }
 
