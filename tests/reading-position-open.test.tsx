@@ -85,8 +85,8 @@ describe("reading position on open (plan 029 part 2)", () => {
 		assert.ok(near(lesson.layout.scrollTop(), lesson.layout.bottom()), `scrollTop ${lesson.layout.scrollTop()} should be the bottom ${lesson.layout.bottom()}`);
 	});
 
-	// plan 029 part 2: a turn running at mount -> the stop-point rule applies instead of the landing
-	it("applies the stop point instead of the landing when a turn is running at mount", async () => {
+	// plan 061 part 2: a turn running at mount -> stays put instead of landing on the older answer, then moves to the new answer when its first row appears
+	it("moves to the running turn's answer instead of the landing when a turn is running at mount", async () => {
 		const messages = [userMessage("u1", "First question", 1), assistantText("a1", "First answer", 2), userMessage("u3", "Third question", 3)];
 		const stream = liveStream();
 		const lesson = mountLesson({
@@ -98,17 +98,20 @@ describe("reading position on open (plan 029 part 2)", () => {
 		});
 		await lesson.layout.grew(100);
 		await flush(200);
+		lesson.layout.scroller.scrollTop = 500;
+		await flush(30);
+		assert.equal(lesson.layout.scrollTop(), 500,"stays put while waiting for the running turn's answer");
+
 		stream.push({ type: "agent_start" });
 		stream.push({ type: "message_start", message: assistantText("a3", "Start of the answer", 4) });
+		lesson.layout.place("a3", 1100, 1500);
 		await flush(60);
+		await lesson.layout.grew(100);
 
-		for (const height of [100, 300, 700, 1500, 3000]) {
-			lesson.layout.place("a3", 1100, height);
-			await lesson.layout.grew(350);
-		}
+		assert.ok(near(lesson.layout.rowTop("a3"), 16), `moved to the running turn's answer start (row top ${lesson.layout.rowTop("a3")}, scrollTop ${lesson.layout.scrollTop()})`);
 
-		assert.ok(lesson.layout.scrollTop() > 200 - 16 + 100, `no landing on the older answer (scrollTop ${lesson.layout.scrollTop()})`);
-		const top = lesson.layout.rowTop("a3");
-		assert.ok(top <= 16 && top >= -48, `the follow stopped at the running turn's answer start (row top ${top}, scrollTop ${lesson.layout.scrollTop()}, bottom ${lesson.layout.bottom()})`);
+		lesson.layout.place("a3", 1100, 3000);
+		await lesson.layout.grew(100);
+		assert.ok(near(lesson.layout.rowTop("a3"), 16), `later growth does not move the view (row top ${lesson.layout.rowTop("a3")})`);
 	});
 });

@@ -1,5 +1,6 @@
 import { parseHTML } from "linkedom";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Chat } from "../../components/chat.tsx";
@@ -128,9 +129,9 @@ function boxOf(el: Element): Box | undefined {
 (dom.Element.prototype as unknown as { getBoundingClientRect: () => DOMRect }).getBoundingClientRect = function (this: Element) {
 	const layout = activeLayout;
 	if (!layout) return noRect as DOMRect;
-	const scrollHeight = Math.max(CLIENT_HEIGHT, ...Array.from(layout.boxes.values(), (b) => b.top + b.height));
 	if (this === layout.scroller) return { ...noRect, bottom: CLIENT_HEIGHT, right: 800, width: 800, height: CLIENT_HEIGHT } as DOMRect;
 	if (this === layout.scroller.firstElementChild) {
+		const scrollHeight = layout.scroller.scrollHeight;
 		return { ...noRect, top: -layout.scrollTop, y: -layout.scrollTop, bottom: scrollHeight - layout.scrollTop, right: 800, width: 800, height: scrollHeight } as DOMRect;
 	}
 	const box = boxOf(this);
@@ -146,7 +147,7 @@ function bindLayout(host: HTMLElement, startScrollTop: number): Layout {
 	const state = { scroller, boxes: new Map<string, Box>(), scrollTop: startScrollTop };
 	activeLayout = state;
 	const scrollHeight = () => Math.max(CLIENT_HEIGHT, ...Array.from(state.boxes.values(), (b) => b.top + b.height));
-	const max = () => Math.max(0, scrollHeight() - CLIENT_HEIGHT);
+	const max = () => Math.max(0, scroller.scrollHeight - CLIENT_HEIGHT);
 	Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: scrollHeight });
 	Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => CLIENT_HEIGHT });
 	Object.defineProperty(scroller, "scrollTop", {
@@ -262,8 +263,12 @@ export interface ServerState {
 	turns: TurnUsage[];
 	turnInFlight: boolean;
 	stream?: LiveStream;
+	/** Optional provider entries for /api/models (e.g. keyPresent: true to allow composer sends). */
+	providers?: Array<{ id: string; keyPresent: boolean }>;
 	/** Called for the POST to /break; may push the record the server would hold after it. */
 	onBreakPost?: (body: { input: { type: string; toolCallId: string } }) => void;
+	/** Called for a POST to /api/chats/:chatId; may update server.messages before the GET refetch. */
+	onChatPost?: (body: unknown) => void;
 }
 
 export interface Lesson {
@@ -308,9 +313,15 @@ export function mountLesson(opts: {
 		}
 		if (url === `/api/chats/${chatId}?view=stats`) return Response.json({ turns: server.turns });
 		if (url === `/api/chats/${chatId}/side-chats`) return Response.json({ threads: [], answering: {} });
-		if (url.startsWith(`/api/chats/${chatId}`)) return Response.json({ turns: server.turns, messages: server.messages, turnInFlight: server.turnInFlight });
+		if (url === "/api/chat" && init?.method === "POST") {
+			server.onChatPost?.(JSON.parse(String(init.body)));
+			return Response.json({ ok: true });
+		}
+		if (url.startsWith(`/api/chats/${chatId}`)) {
+			return Response.json({ turns: server.turns, messages: server.messages, turnInFlight: server.turnInFlight });
+		}
 		if (url === "/api/settings") return Response.json({ settings: {} });
-		if (url === "/api/models") return Response.json({ models: [], providers: [], slots: {} });
+		if (url === "/api/models") return Response.json({ models: [], providers: server.providers ?? [], slots: {} });
 		return Response.json({});
 	}) as typeof fetch;
 
@@ -322,11 +333,13 @@ export function mountLesson(opts: {
 	act(() => {
 		root.render(
 			<AppRouterContext.Provider value={router}>
-				<ServerEventsProvider connect={() => source}>
-					<InteractionLayersProvider>
-						<Chat chatId={chatId} title="Lesson" initialMessages={opts.messages} initiallyInFlight={opts.initiallyInFlight} />
-					</InteractionLayersProvider>
-				</ServerEventsProvider>
+				<PathnameContext.Provider value={`/chat/${encodeURIComponent(chatId)}`}>
+					<ServerEventsProvider connect={() => source}>
+						<InteractionLayersProvider>
+							<Chat chatId={chatId} title="Lesson" initialMessages={opts.messages} initiallyInFlight={opts.initiallyInFlight} />
+						</InteractionLayersProvider>
+					</ServerEventsProvider>
+				</PathnameContext.Provider>
 			</AppRouterContext.Provider>,
 		);
 	});

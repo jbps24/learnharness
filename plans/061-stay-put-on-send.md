@@ -1,6 +1,6 @@
 # 061 — The lesson stays put on send; a bar shows the answer is coming
 
-Status: **approved** 2026-12-16 (Part 1 light, Part 2 full).
+Status: **done** 2026-12-17 (Part 1 light, Part 2 full); both parts green, LearnHarness Local built and installed.
 
 ## Starting a session on this plan
 
@@ -24,6 +24,8 @@ When the learner sends from the bottom of a lesson, the transcript follows the n
 
 Form: light
 
+Result: **green** 2026-12-17, run build-review/20261217-143913-061-part-1 (12 min, 1 round).
+
 Texts (verbatim): the bar shows `PendingTurnIndicator` unchanged (`THINKING…`, or `EVALUATING…` while a submission is evaluated, with the braille spinner).
 
 Changes:
@@ -43,6 +45,8 @@ Tests (new `tests/turn-working-bar.test.tsx`):
 ## Part 2 — Stay put on send, move to the answer, typing stops at the answer start
 
 Form: full
+
+Result: **green** 2026-12-17, run build-review/20261217-145138-061-part-2 (66 min, 5 rounds, ruling applied).
 
 Rules:
 - **Turn start** (the learner's send, or a server turn the view attaches to: return, wake, `break-continue`, a turn running at mount): the view does not move. `useTurnStop` arms with the assistant ids drawn at that moment (whether or not the view is at the bottom) and calls the scroll context's `stopScroll()` so `use-stick-to-bottom` does not follow the new rows. The learner's message row and the answered card appear below without moving the view. The existing dock-exit floor (`dockExitFloor`) keeps the viewport still when the dock shrinks after send.

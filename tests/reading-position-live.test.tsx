@@ -34,28 +34,42 @@ async function growAnswer(lesson: Lesson, id: string, top: number, heights: numb
 
 const earlier = (): LhMessage[] => [userMessage("u1", "First question", 1), assistantText("a1", "First answer", 2)];
 
-describe("reading position during a live turn (plan 029 part 2)", () => {
+describe("reading position during a live turn (plan 061 part 2)", () => {
 	afterEach(cleanup);
 
-	// plan 029 part 2: while the view follows, once the first assistant row's top is at or above the scroller's top + 16 px the view stops (stopScroll); the row stays where it is and the answer grows below it
-	it("stops following once the answer's first row reaches the top of the scroller", async () => {
+	// plan 061 part 2: view stays put on turn-started until the answer's first row appears, then moves to top + 16 px and does not follow later growth
+	it("stays put while waiting, moves to the answer's first row when it appears, and ignores later growth", async () => {
 		const lesson = mountLesson({
 			messages: earlier(),
 			scrollTop: 400,
 			place: (layout) => { layout.place("u1", 0, 300); layout.place("a1", 300, 700); },
 		});
 		await lesson.layout.grew(60);
+		lesson.layout.scroller.scrollTop = 400;
+		await flush(30);
 
-		await startTurn(lesson, "Start of the answer");
-		await growAnswer(lesson, "a2", 1000, [100, 300, 700, 1500, 3000]);
+		const stream = liveStream();
+		lesson.server.stream = stream;
+		lesson.server.turnInFlight = true;
+		lesson.emit("turn-started", { chatId: "c1" });
+		await flush(60);
+		assert.equal(lesson.layout.scrollTop(), 400,"view stays put while waiting");
+
+		stream.push({ type: "agent_start" });
+		stream.push({ type: "message_start", message: assistantText("a2", "Start of the answer", 3) });
+		lesson.layout.place("a2", 1000, 1500);
+		await flush(60);
+		await lesson.layout.grew(100);
 
 		const top = lesson.layout.rowTop("a2");
-		assert.ok(top <= 16, `the answer's first row reached the top (row top ${top}, scrollTop ${lesson.layout.scrollTop()})`);
-		assert.ok(top >= -48, `the first row stays at the top and was not followed away (row top ${top}, scrollTop ${lesson.layout.scrollTop()}, bottom ${lesson.layout.bottom()})`);
+		assert.ok(Math.abs(top - 16) <= 5, `the view moved to the answer's first row at top + 16 px (row top ${top}, scrollTop ${lesson.layout.scrollTop()})`);
+
+		await growAnswer(lesson, "a2", 1000, [2000, 3000]);
+		assert.ok(Math.abs(lesson.layout.rowTop("a2") - 16) <= 5, `later growth does not move the view (row top ${lesson.layout.rowTop("a2")})`);
 	});
 
-	// plan 029 part 2: the learner's own message row is not the answer start; a tall learner row passing the top does not stop the follow
-	it("does not stop at a tall learner message row before the answer", async () => {
+	// plan 061 part 2: a tall learner row before the answer does not move the view; the move targets the answer's first row
+	it("stays put past a tall learner message row and moves to the answer's first row", async () => {
 		const messages = [...earlier(), userMessage("u2", "A long question", 3)];
 		const lesson = mountLesson({
 			messages,
@@ -66,14 +80,14 @@ describe("reading position during a live turn (plan 029 part 2)", () => {
 		await lesson.layout.grew(60);
 
 		await startTurn(lesson, "Start of the answer");
-		await growAnswer(lesson, "a2", 1800, [100, 600, 1500, 3000]);
+		await growAnswer(lesson, "a2", 1800, [1500, 3000]);
 
 		const top = lesson.layout.rowTop("a2");
-		assert.ok(top <= 16 && top >= -48, `the follow went past the learner row and stopped at the answer start (row top ${top}, scrollTop ${lesson.layout.scrollTop()})`);
+		assert.ok(Math.abs(top - 16) <= 5, `moved to the answer start past the tall learner row (row top ${top}, scrollTop ${lesson.layout.scrollTop()})`);
 	});
 
-	// plan 029 part 2: the view was not at the bottom when the turn started -> nothing changes (no follow, no jump)
-	it("neither follows nor jumps when the view was not at the bottom at turn start", async () => {
+	// plan 061 part 2: when not at the bottom at turn start, the view stays put during the wait and moves to the answer's first row when it appears
+	it("moves to the answer's first row even when the view was not at the bottom at turn start", async () => {
 		const lesson = mountLesson({
 			messages: earlier(),
 			scrollTop: 150,
@@ -82,14 +96,25 @@ describe("reading position during a live turn (plan 029 part 2)", () => {
 		await lesson.layout.grew(60);
 		lesson.layout.learnerScrollTo(150);
 
-		await startTurn(lesson, "Start of the answer");
-		await growAnswer(lesson, "a2", 2000, [100, 800, 3000]);
+		const stream = liveStream();
+		lesson.server.stream = stream;
+		lesson.server.turnInFlight = true;
+		lesson.emit("turn-started", { chatId: "c1" });
+		await flush(60);
+		assert.equal(lesson.layout.scrollTop(), 150, "view stays put during the wait");
 
-		assert.equal(lesson.layout.scrollTop(), 150);
+		stream.push({ type: "agent_start" });
+		stream.push({ type: "message_start", message: assistantText("a2", "Start of the answer", 3) });
+		lesson.layout.place("a2", 2000, 1500);
+		await flush(60);
+		await lesson.layout.grew(100);
+
+		const top = lesson.layout.rowTop("a2");
+		assert.ok(Math.abs(top - 16) <= 5, `moved to the answer start even when not at bottom at turn start (row top ${top}, scrollTop ${lesson.layout.scrollTop()})`);
 	});
 
-	// plan 029 part 2: an answer shorter than the space above the stop point never reaches it; the view behaves as today (stays at the bottom)
-	it("keeps following to the bottom when the answer stays short", async () => {
+	// plan 061 part 2: if the answer row is too near the end to reach top + 16 px, the scroll ends at the bottom (browser clamp)
+	it("clamps at the bottom when a short answer is too near the end to reach top + 16 px", async () => {
 		const lesson = mountLesson({
 			messages: earlier(),
 			scrollTop: 400,
@@ -100,12 +125,12 @@ describe("reading position during a live turn (plan 029 part 2)", () => {
 		await startTurn(lesson, "Short answer");
 		await growAnswer(lesson, "a2", 1000, [100]);
 
-		assert.ok(lesson.layout.scrollTop() > 400, "the view still follows the growing answer");
-		assert.ok(lesson.layout.rowTop("a2") > 16, "the answer start never reached the stop point");
+		assert.equal(lesson.layout.scrollTop(), lesson.layout.bottom(), "scroll clamped at the bottom for a short answer");
+		assert.ok(lesson.layout.rowTop("a2") > 16, "answer start stayed below top + 16 px due to bottom clamp");
 	});
 
-	// plan 029 part 2: the learner scrolls during the turn -> their position wins, the turn's stop is dropped
-	it("leaves the learner's position alone when they scroll during the turn", async () => {
+	// plan 061 part 2: the learner scrolls during the wait -> the move still happens when the answer appears, and later growth does not move the view
+	it("still moves to the answer's first row when the learner scrolls during the wait", async () => {
 		const lesson = mountLesson({
 			messages: earlier(),
 			scrollTop: 400,
@@ -113,12 +138,25 @@ describe("reading position during a live turn (plan 029 part 2)", () => {
 		});
 		await lesson.layout.grew(60);
 
-		await startTurn(lesson, "Start of the answer");
-		await growAnswer(lesson, "a2", 1000, [300]);
-		lesson.layout.learnerScrollTo(200);
+		const stream = liveStream();
+		lesson.server.stream = stream;
+		lesson.server.turnInFlight = true;
+		lesson.emit("turn-started", { chatId: "c1" });
 		await flush(60);
-		await growAnswer(lesson, "a2", 1000, [1500, 3000]);
 
-		assert.ok(Math.abs(lesson.layout.scrollTop() - 200) <= 5, `the learner's position wins (scrollTop ${lesson.layout.scrollTop()})`);
+		lesson.layout.learnerScrollTo(150);
+		await flush(60);
+		assert.equal(lesson.layout.scrollTop(), 150);
+
+		stream.push({ type: "agent_start" });
+		stream.push({ type: "message_start", message: assistantText("a2", "Start of the answer", 3) });
+		lesson.layout.place("a2", 1000, 1500);
+		await flush(60);
+		await lesson.layout.grew(100);
+
+		assert.ok(Math.abs(lesson.layout.rowTop("a2") - 16) <= 5, `moved to the answer start despite scrolling during the wait (row top ${lesson.layout.rowTop("a2")})`);
+
+		await growAnswer(lesson, "a2", 1000, [2500]);
+		assert.ok(Math.abs(lesson.layout.rowTop("a2") - 16) <= 5, "later growth does not move the view");
 	});
 });
