@@ -90,7 +90,7 @@ import { PlanBlock, PlanPopup, latestTree } from "@/components/plan-block";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { useTurnStop } from "@/components/reading-position";
+import { READING_TOP_GAP, useTurnStop } from "@/components/reading-position";
 import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, PanelRightIcon, RotateCcwIcon, WaypointsIcon } from "lucide-react";
 import { ExamNotesView, useFormulaSheetInfo } from "@/components/exam-notes-view";
 import type { PlanBlockData, OwedNarrationData } from "@/src/core";
@@ -1774,22 +1774,22 @@ export function Chat({
 	}, [syncTurns]);
 
 	// ── Reading position (plan 029 part 2) ──
-	// A new teacher answer is read from its start: while a turn streams the
-	// view follows only until the answer's first row reaches the top (then
-	// stopScroll — the rest keeps writing below), and opening a lesson or
-	// pressing Continue lands on the newest answer's first row.
+	// A new teacher answer is read from its start: the view stays put when a
+	// turn starts and moves smoothly to the answer's first row once it is drawn
+	// (the rest keeps writing below), and opening a lesson or pressing Continue
+	// lands on the newest answer's first row.
 	const readingLive = useRef({ native: nativeMessages, turns });
 	readingLive.current = { native: nativeMessages, turns };
 	const turnRunning = localStream || turnInFlight;
 	// The answer's first row: its earliest element (a text anchor or a tool card).
 	const answerRowOf = (messageId: string): HTMLElement | null =>
 		sessionFindScopeRef.current?.querySelector<HTMLElement>(`[id=${JSON.stringify(messageAnchorId(messageId))}], [data-find-part^=${JSON.stringify(`${messageId}:`)}]`) ?? null;
-	const landOnAnswerStart = (messageId: string): boolean => {
+	const landOnAnswerStart = (messageId: string, behavior: ScrollBehavior = "instant"): boolean => {
 		const scope = sessionFindScopeRef.current;
 		const context = scrollContextRef.current;
 		const row = answerRowOf(messageId);
 		if (!scope || !context?.scrollRef.current || !row) return false;
-		scrollSessionTarget(row, scope, context);
+		scrollSessionTarget(row, scope, context, behavior);
 		window.dispatchEvent(new CustomEvent("lh:reading-position-rest"));
 		return true;
 	};
@@ -1797,6 +1797,26 @@ export function Chat({
 	// then the id of its first new assistant message. Null = nothing to stop.
 	// Plan 032: it stays armed past the turn's end (see reading-position.ts).
 	useTurnStop({ turnRunning, nativeMessages, scrollContextRef, answerRowOf, landOnAnswerStart });
+	// Plan 061: typing at the bottom grows the dock and the view follows, but
+	// never past the newest answer's first row: it is held at the reading gap
+	// (the dock then covers the lower lines) and the follow is released.
+	const heldReserve = useRef(dockReserve);
+	useIsoLayoutEffect(() => {
+		const grown = dockReserve > heldReserve.current;
+		heldReserve.current = dockReserve;
+		const context = scrollContextRef.current;
+		const scroller = context?.scrollRef.current;
+		if (!grown || turnRunning || !context?.isAtBottom || !scroller) return;
+		const id = newestAnswerStartId(readingLive.current.native, readingLive.current.turns);
+		const row = id ? answerRowOf(id) : null;
+		if (!row) return;
+		const rowDocTop = scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+		const holdTop = Math.max(0, rowDocTop - READING_TOP_GAP);
+		const targetBottom = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+		if (scroller.scrollTop > holdTop || targetBottom <= holdTop) return;
+		context.stopScroll();
+		scroller.scrollTop = holdTop;
+	}, [dockReserve]);
 	// Opening the lesson: once the record and the turns are in, land on the
 	// newest answer's first row (a hash target or a running turn win).
 	const openLanded = useRef(false);
@@ -2657,9 +2677,6 @@ export function Chat({
 									<Shimmer duration={1}>{compactingUnit !== undefined ? `SUMMARIZING UNIT ${compactingUnit}…` : "COMPACTING CONTEXT…"}</Shimmer>
 								</span>
 							)}
-							{(status === "submitted" || turnInFlight) && (
-								<PendingTurnIndicator evaluating={evaluating} />
-							)}
 							{openingError && <p role="alert" className="text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 							{error && (
 								<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
@@ -2743,6 +2760,7 @@ export function Chat({
 					dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
 					dictationCancel={dictation.cancel}
 					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
+					working={(status === "submitted" || turnInFlight) ? { evaluating } : null}
 					setupCta={
 						zeroKeys ? (
 							<ZeroKeysPill onOpen={() => setSetupOpen(true)} />
@@ -3303,6 +3321,7 @@ export function DockOverlay({
 	queuedSteers,
 	breakOffer,
 	passOffer,
+	working,
 }: {
 	viewReader?: SessionInputViewReader;
 	viewTargets?: SessionViewTargets;
@@ -3389,6 +3408,7 @@ export function DockOverlay({
 	 *  question, plugin question or practice problem owns the dock. */
 	breakOffer?: React.ReactNode;
 	passOffer?: React.ReactNode;
+	working?: { evaluating: boolean } | null;
 }) {
 	const controller = useOptionalInteractionLayers();
 	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
@@ -3861,7 +3881,12 @@ export function DockOverlay({
 		<div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ right: sbInset }}>
 			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
 			<div ref={blockRef} className="relative bg-background pb-5">
-				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
+				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} className={`${DOCK} relative`} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
+					{working && (
+						<div data-testid="turn-working-bar" role="status" aria-live="polite" className="pointer-events-none absolute bottom-full left-4 pl-4 pb-1">
+							<PendingTurnIndicator evaluating={working.evaluating} />
+						</div>
+					)}
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}

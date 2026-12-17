@@ -166,7 +166,7 @@ function createReadingHarness() {
 	};
 }
 
-describe("reading-position burst stop (plan 032 part 1)", () => {
+describe("reading-position stay-put and burst arm (plan 061 part 2)", () => {
 	let harness: ReturnType<typeof createReadingHarness>;
 
 	beforeEach(() => {
@@ -177,135 +177,101 @@ describe("reading-position burst stop (plan 032 part 1)", () => {
 		await harness.cleanup();
 	});
 
-	// plan 032 part 1: whole answer appears in one update, turnRunning turns false in the next frame while follow is still moving; stop fires when row reaches top + 16 px
-	it("keeps the stop armed past turnRunning=false and stops when the moving follow reaches top + 16 px", async () => {
+	// plan 061 part 2: useTurnStop calls stopScroll at turn start and stays armed past turnRunning=false until the answer row is drawn, then calls landOnAnswerStart once
+	it("stops scroll at turn start and moves to the answer's first row even after turnRunning turns false", async () => {
 		await harness.render(true, [userMsg("u1")]);
+		assert.equal(harness.stopScrollCalls, 1);
+		assert.deepEqual(harness.landCalls, []);
 
-		harness.rowOffsets.set("a1", 400);
-		harness.scrollTop = 200; // still moving toward bottom (700); row top is 200 px below scroller top
+		// Answer message arrives, then turnRunning turns false before its row is drawn.
 		await harness.render(true, [userMsg("u1"), assistantMsg("a1")]);
-
-		harness.scrollTop = 300; // row top is 100 px below scroller top
 		await harness.render(false, [userMsg("u1"), assistantMsg("a1")]);
 		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 0);
-		assert.equal(harness.landCalls.length, 0);
+		assert.deepEqual(harness.landCalls, []);
 
-		harness.scrollTop = 384; // row top is 16 px below scroller top
+		// Once the row is drawn, it triggers one move to top + 16 px and disarms.
+		harness.rowOffsets.set("a1", 400);
 		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 1);
-		assert.equal(harness.landCalls.length, 0);
+		assert.deepEqual(harness.landCalls, ["a1"]);
 		assert.equal(harness.restEvents, 1);
 		assert.equal(harness.scrollTop, 384);
+
+		// Disarmed: later updates do not move again.
+		await harness.render(false, [userMsg("u1"), assistantMsg("a1"), assistantMsg("a2")]);
+		await harness.flushFrame();
+		assert.deepEqual(harness.landCalls, ["a1"]);
 	});
 
-	// plan 032 part 1: live row (local id) is replaced by record copy (server id) before reaching stop point; stop fires on record copy
-	it("moves the stop to the server record copy after an id swap", async () => {
+	// plan 061 part 2: the first new assistant message is re-found on every record change so the server copy replaces a local id before the row is drawn
+	it("re-finds the first new assistant message across a local-to-server id swap before the row is drawn", async () => {
 		await harness.render(true, [userMsg("u1")]);
 
-		harness.rowOffsets.set("local_1", 400);
-		harness.scrollTop = 200;
 		await harness.render(true, [userMsg("u1"), assistantMsg("local_1")]);
 		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 0);
+		assert.deepEqual(harness.landCalls, []);
 
-		harness.rowOffsets.delete("local_1");
 		harness.rowOffsets.set("server_1", 400);
 		await harness.render(false, [userMsg("u1"), assistantMsg("server_1")]);
-
-		harness.scrollTop = 384;
 		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 1);
+
+		assert.deepEqual(harness.landCalls, ["server_1"]);
 		assert.equal(harness.restEvents, 1);
 		assert.equal(harness.queriedRowIds.at(-1), "server_1");
 	});
 
-	// plan 032 part 1: overshoot in one frame (row jumps to 400 px above scroller top) puts the view back so the row sits 16 px below top
-	it("lands back on the answer start when the follow overshoots more than 16 px past top + 16 px", async () => {
+	// plan 061 part 2: once landOnAnswerStart fires and disarms, a subsequent record id swap does not move the view again
+	it("does not move a second time on a record id swap after already moving on the local row", async () => {
 		await harness.render(true, [userMsg("u1")]);
 
-		harness.rowOffsets.set("a1", 400);
-		harness.scrollTop = 200;
-		await harness.render(true, [userMsg("u1"), assistantMsg("a1")]);
+		harness.rowOffsets.set("local_1", 400);
+		await harness.render(true, [userMsg("u1"), assistantMsg("local_1")]);
 		await harness.flushFrame();
-		assert.equal(harness.landCalls.length, 0);
+		assert.deepEqual(harness.landCalls, ["local_1"]);
+		assert.equal(harness.restEvents, 1);
 
-		harness.scrollTop = 800; // row top is 400 px above scroller top
+		harness.rowOffsets.delete("local_1");
+		harness.rowOffsets.set("server_1", 400);
+		await harness.render(false, [userMsg("u1"), assistantMsg("server_1")]);
+		await harness.flushFrame();
+
+		assert.deepEqual(harness.landCalls, ["local_1"]);
+		assert.equal(harness.restEvents, 1);
+	});
+
+	// plan 061 part 2: the move happens always, also when the learner scrolled during the wait (isAtBottom=false)
+	it("still moves to the answer when the learner scrolled during the wait (isAtBottom false)", async () => {
+		await harness.render(true, [userMsg("u1")]);
+
+		harness.scrollContext.isAtBottom = false;
+		harness.scrollTop = 50;
+		harness.rowOffsets.set("a1", 400);
 		await harness.render(false, [userMsg("u1"), assistantMsg("a1")]);
 		await harness.flushFrame();
 
 		assert.deepEqual(harness.landCalls, ["a1"]);
 		assert.equal(harness.restEvents, 1);
-		assert.equal(harness.scroller.getBoundingClientRect().top + 16, 116);
 		assert.equal(harness.scrollTop, 384);
 	});
 
-	// plan 032 part 1: learner scroll (isAtBottom false) after turn end and before stop disarms with no stop and no scroll
-	it("disarms with no stop and no scroll when the learner scrolls after turn end", async () => {
-		await harness.render(true, [userMsg("u1")]);
-
-		harness.rowOffsets.set("a1", 400);
-		harness.scrollTop = 200;
-		await harness.render(true, [userMsg("u1"), assistantMsg("a1")]);
-		await harness.render(false, [userMsg("u1"), assistantMsg("a1")]);
-
-		harness.scrollContext.isAtBottom = false;
-		harness.scrollTop = 384;
-		await harness.flushFrame();
-
-		assert.equal(harness.stopScrollCalls, 0);
-		assert.equal(harness.landCalls.length, 0);
-		assert.equal(harness.restEvents, 0);
-
-		// the stop stays disarmed once the follow is back at the bottom
-		harness.scrollContext.isAtBottom = true;
-		harness.scrollTop = 390;
-		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 0);
-		assert.equal(harness.landCalls.length, 0);
-		assert.equal(harness.restEvents, 0);
-	});
-
-	// plan 032 part 1: an overshoot of no more than 16 px calls stopScroll() as today
-	it("calls stopScroll, not landOnAnswerStart, for an overshoot of 16 px or less", async () => {
-		await harness.render(true, [userMsg("u1")]);
-
-		harness.rowOffsets.set("a1", 400);
-		harness.scrollTop = 200;
-		await harness.render(true, [userMsg("u1"), assistantMsg("a1")]);
-		await harness.render(false, [userMsg("u1"), assistantMsg("a1")]);
-
-		harness.scrollTop = 395; // row top is 5 px below scroller top, 11 px above top + 16 px
-		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 1);
-		assert.deepEqual(harness.landCalls, []);
-	});
-
-	// plan 032 part 1: a new turn arms a fresh stop that replaces the old one
-	it("replaces a still-armed stop when a new turn starts", async () => {
+	// plan 061 part 2: a new turn replaces a still-armed one and arms with the assistant ids present at that moment
+	it("replaces a still-armed turn when a new turn starts", async () => {
 		harness.scrollHeight = 2000;
 		await harness.render(true, [userMsg("u1")]);
-		harness.rowOffsets.set("a1", 400);
-		harness.scrollTop = 200;
 		await harness.render(true, [userMsg("u1"), assistantMsg("a1")]);
 		await harness.render(false, [userMsg("u1"), assistantMsg("a1")]);
 
 		await harness.render(true, [userMsg("u1"), assistantMsg("a1"), userMsg("u2")]);
+		harness.rowOffsets.set("a1", 400);
 		harness.rowOffsets.set("a2", 900);
-		harness.scrollTop = 700; // a1 is 200 px above the top (old stop would land); a2 is 300 px below
 		await harness.render(true, [userMsg("u1"), assistantMsg("a1"), userMsg("u2"), assistantMsg("a2")]);
 		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 0);
-		assert.deepEqual(harness.landCalls, []);
 
-		harness.scrollTop = 884; // a2 top is 16 px below scroller top
-		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 1);
-		assert.deepEqual(harness.landCalls, []);
+		assert.deepEqual(harness.landCalls, ["a2"]);
 		assert.equal(harness.queriedRowIds.at(-1), "a2");
+		assert.equal(harness.scrollTop, 884);
 	});
 
-	// plan 032 part 1: the stop row is the first assistant message not in the turn's known set
+	// plan 061 part 2: targets the first assistant message not in the turn's armed set
 	it("targets the first new assistant message, ignoring known ones", async () => {
 		harness.scrollHeight = 2000;
 		await harness.render(true, [userMsg("u1"), assistantMsg("a0"), userMsg("u2")]);
@@ -313,56 +279,58 @@ describe("reading-position burst stop (plan 032 part 1)", () => {
 		harness.rowOffsets.set("a0", 100);
 		harness.rowOffsets.set("a1", 500);
 		harness.rowOffsets.set("a2", 800);
-		harness.scrollTop = 300; // a0 is 100 px above the top; a1 is 300 px below
 		await harness.render(true, [userMsg("u1"), assistantMsg("a0"), userMsg("u2"), assistantMsg("a1"), assistantMsg("a2")]);
 		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 0);
-		assert.deepEqual(harness.landCalls, []);
 
-		harness.scrollTop = 484; // a1 top is 16 px below scroller top
-		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 1);
-		assert.deepEqual(harness.landCalls, []);
+		assert.deepEqual(harness.landCalls, ["a1"]);
 		assert.equal(harness.queriedRowIds.at(-1), "a1");
+		assert.equal(harness.scrollTop, 484);
 	});
 
-	// plan 032 part 1: short answer rests at the bottom without reaching stop point, and disarms so a later record change does not move the view
-	it("disarms on a short answer resting at the bottom so a later record change does not move the view", async () => {
-		harness.scrollHeight = 500;
-		await harness.render(true, [userMsg("u1")]);
-
-		harness.rowOffsets.set("a1", 200);
-		harness.scrollTop = 0; // scrollTop + clientHeight (500) === scrollHeight (500), row top is 200 px below scroller top
-		await harness.render(true, [userMsg("u1"), assistantMsg("a1")]);
-		await harness.render(false, [userMsg("u1"), assistantMsg("a1")]);
-
-		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 0);
-		assert.equal(harness.landCalls.length, 0);
-		assert.equal(harness.restEvents, 0);
-
-		// A later record change when the row would now satisfy <= 16 px must not fire because the stop disarmed.
-		harness.rowOffsets.set("a1", 10);
-		await harness.render(false, [userMsg("u1"), assistantMsg("a1"), assistantMsg("a2")]);
-		await harness.flushFrame();
-		assert.equal(harness.stopScrollCalls, 0);
-		assert.equal(harness.landCalls.length, 0);
-		assert.equal(harness.restEvents, 0);
-	});
-
-	// plan 032 part 1: nothing moves when the learner was not at the bottom at turn start
-	it("does not arm when the learner was not at the bottom at turn start", async () => {
+	// plan 061 part 2: useTurnStop arms and calls stopScroll at turn start whether or not the view is at the bottom
+	it("arms and moves even when the learner was not at the bottom at turn start", async () => {
 		harness.scrollContext.isAtBottom = false;
+		harness.scrollTop = 50;
 		await harness.render(true, [userMsg("u1")]);
+		assert.equal(harness.stopScrollCalls, 1);
 
 		harness.rowOffsets.set("a1", 400);
-		harness.scrollContext.isAtBottom = true;
-		harness.scrollTop = 384;
 		await harness.render(true, [userMsg("u1"), assistantMsg("a1")]);
 		await harness.flushFrame();
 
-		assert.equal(harness.stopScrollCalls, 0);
-		assert.equal(harness.landCalls.length, 0);
-		assert.equal(harness.restEvents, 0);
+		assert.deepEqual(harness.landCalls, ["a1"]);
+		assert.equal(harness.restEvents, 1);
+		assert.equal(harness.scrollTop, 384);
+	});
+
+	// plan 061 part 2: stops polling after MAX_POLL_FRAMES when no new assistant message has a drawn row, and re-arms on a later message
+	it("stops polling after 30 frames when no row is drawn", async () => {
+		await harness.render(true, [userMsg("u1")]);
+		await harness.render(true, [userMsg("u1"), assistantMsg("a1")]);
+
+		for (let i = 0; i < 29; i++) await harness.flushFrame();
+		assert.equal(harness.pendingFrames, 1);
+		await harness.flushFrame();
+		assert.equal(harness.pendingFrames, 0);
+		assert.deepEqual(harness.landCalls, []);
+
+		// Still armed: a later visible assistant message re-starts polling and lands once drawn.
+		harness.rowOffsets.set("a2", 400);
+		await harness.render(false, [userMsg("u1"), assistantMsg("a1"), assistantMsg("a2")]);
+		await harness.flushFrame();
+		assert.deepEqual(harness.landCalls, ["a2"]);
+		assert.equal(harness.scrollTop, 384);
+	});
+
+	// plan 061 part 2: when the first new assistant message has no drawn row and a later one does, landOnAnswerStart fires on the later one
+	it("fires landOnAnswerStart on a later new assistant message when the first has no drawn row", async () => {
+		await harness.render(true, [userMsg("u1")]);
+		harness.rowOffsets.set("a2", 450);
+		await harness.render(true, [userMsg("u1"), assistantMsg("a1"), assistantMsg("a2")]);
+		await harness.flushFrame();
+
+		assert.deepEqual(harness.landCalls, ["a2"]);
+		assert.equal(harness.restEvents, 1);
+		assert.equal(harness.scrollTop, 434);
 	});
 });
